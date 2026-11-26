@@ -4,6 +4,10 @@
 
 Built for the HSK Chain Horizon Hackathon Seoul, track "Agent Payments & A2A Settlement (HSP)".
 
+- **Team:** FLOAT
+- **Live demo (replay of recorded testnet runs):** https://float.do/tollgate/
+- **Network:** HSK Chain testnet (chain ID 133). Payments settle in `tUSD`, a test-only token, because HSK-testnet USDC has no faucet path (see Limitations).
+
 ![Tollgate dashboard](docs/screenshots/dashboard-1440.png)
 
 ## Problem
