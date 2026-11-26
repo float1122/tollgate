@@ -2,7 +2,7 @@
 // verifies the escrow lock on-chain, does the work, and returns the result with a response hash.
 import http from "http";
 import { AddressInfo } from "net";
-import { Contract, Provider } from "ethers";
+import { Contract, Provider, Signer } from "ethers";
 import { ESCROW_ABI, JobStatus } from "./lib/abi";
 import { requestHash, responseHash } from "./lib/mandate";
 import {
@@ -39,6 +39,8 @@ export interface SellerOptions {
   escrow: string;
   chainId: bigint;
   provider: Provider;
+  /** Payee wallet that commits the response hash on-chain (deliver) before revealing the result. */
+  deliverer: Signer;
   hspAsset?: string; // official USDC for the HSP "exact" option
   timeoutSeconds: number;
   handler: (body: Record<string, unknown>) => Record<string, unknown>;
@@ -95,6 +97,7 @@ export function startSeller(opts: SellerOptions, port = 0, host = "127.0.0.1"): 
         description: opts.description,
         capability: opts.capability,
         resource: baseUrl + opts.path,
+        payTo: opts.payTo,
         price: { amount: opts.price.toString(), label: opts.priceLabel, asset: opts.token, symbol: opts.tokenSymbol },
         network,
         schemes: requirementsFor("0x").map((a) => a.scheme),
@@ -143,13 +146,22 @@ export function startSeller(opts: SellerOptions, port = 0, host = "127.0.0.1"): 
       return json(res, 503, { error: "service temporarily unavailable" });
     }
 
+    // Commit the response hash on-chain BEFORE revealing the result: once delivered, the buyer
+    // cannot take the result and walk away with a timeout refund; it can only accept or dispute.
     const raw = JSON.stringify(opts.handler(body));
+    const rhResp = responseHash(raw);
+    const deliverTx = await escrow.connect(opts.deliverer).getFunction("deliver")(jobId, rhResp);
+    await deliverTx.wait();
+    emit(runId, "delivered", `Delivery proof committed on-chain (response ${short(rhResp)})`, {
+      txHash: deliverTx.hash,
+      data: { jobId, responseHash: rhResp },
+    });
     const settlement: SettlementResponse = {
       success: true,
       network,
-      transaction: payment.payload.openTx ?? "",
+      transaction: deliverTx.hash,
       payer: verified.principal,
-      extra: { jobId, responseHash: responseHash(raw), settlement: "awaiting-acceptance" },
+      extra: { jobId, responseHash: rhResp, openTx: payment.payload.openTx ?? "", settlement: "delivered" },
     };
     res.setHeader(HEADER_RESPONSE, encodeHeader(settlement));
     res.writeHead(200, { "content-type": "application/json" });

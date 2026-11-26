@@ -1,0 +1,339 @@
+{
+ "brief": [
+  {
+   "type": "task",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "New task (417 chars)",
+   "data": {
+    "text": "Seoul's riverside parks drew record crowds this autumn as the city extended night hours along the 한강. Tourism officials said visits to 경복궁 rose sharply after the palace opened evening tours. Local cafes near 북촌 한옥마을 reported longer lines on weekends. The city plans to add more ni"
+   },
+   "at": 1795724553721
+  },
+  {
+   "type": "plan",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "Plan: summarize → romanize",
+   "data": {
+    "steps": [
+     "summarize",
+     "romanize"
+    ]
+   },
+   "at": 1795724553722
+  },
+  {
+   "type": "discover",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "Found 3 sellers: summarize@0.05 tUSD, romanize@0.02 tUSD, summarize@0.75 tUSD",
+   "data": {
+    "sellers": [
+     {
+      "id": "summarize",
+      "capability": "summarize",
+      "price": "0.05 tUSD"
+     },
+     {
+      "id": "romanize",
+      "capability": "romanize",
+      "price": "0.02 tUSD"
+     },
+     {
+      "id": "summarize-pro",
+      "capability": "summarize",
+      "price": "0.75 tUSD"
+     }
+    ]
+   },
+   "at": 1795724553752
+  },
+  {
+   "type": "request",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "POST /v1/summarize to Brief — extractive summarizer",
+   "at": 1795724553752
+  },
+  {
+   "type": "payment-required",
+   "runId": "0x774e6873",
+   "actor": "seller:summarize",
+   "message": "402 Payment Required: 0.05 tUSD for Brief — extractive summarizer",
+   "data": {
+    "accepts": [
+     {
+      "scheme": "tollgate-escrow",
+      "amount": "50000",
+      "asset": "0x111A25435cbDD4BA5fc485219B06380c8660b0E1"
+     },
+     {
+      "scheme": "exact",
+      "amount": "50000",
+      "asset": "0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6"
+     }
+    ]
+   },
+   "at": 1795724553756
+  },
+  {
+   "type": "adapter-skipped",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "hsp-gateway for exact: HSP QA MCP allow-list pending (egress IP not registered)",
+   "data": {
+    "scheme": "exact"
+   },
+   "at": 1795724553758
+  },
+  {
+   "type": "mandate-signed",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "Payment Mandate signed: 0.05 tUSD to 0x61FD…0E01",
+   "data": {
+    "mandate": {
+     "jobId": "0x4c3d70b7e27a27b78fcc21724a5c9180bfb08d66a045a0d70f3039376dfe3f13",
+     "principal": "0x1057373DED327bE03a80c6Ba952806A77AD8c3F5",
+     "agent": "0xbfa025d48DabAD8eEFd78837578EEf86033E1f3C",
+     "payee": "0x61FD37601D795F525c3651b0D8F11C0846c80E01",
+     "token": "0x111A25435cbDD4BA5fc485219B06380c8660b0E1",
+     "amount": "50000",
+     "requestHash": "0x001fbfaadbd4a6b277863f390ed3e38feac0f654b1b1e4def1854cbef444c6c5",
+     "deadline": "1795724674",
+     "validUntil": "1795724674"
+    },
+    "digest": "0x78010de52249907dd4ab44c3892d3163f96c6b0782a3db1ce5c1472965d73269"
+   },
+   "at": 1795724554270
+  },
+  {
+   "type": "escrow-opened",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "Escrow locked 0.05 tUSD (job 0x4c3d…3f13)",
+   "txHash": "0xfe67598e6d680090ed133b994489dadd1302e5ccdb949f6c77f08f9c7ba15f03",
+   "data": {
+    "jobId": "0x4c3d70b7e27a27b78fcc21724a5c9180bfb08d66a045a0d70f3039376dfe3f13",
+    "adapter": "onchain-escrow"
+   },
+   "at": 1795724561084
+  },
+  {
+   "type": "service-verified",
+   "runId": "0x774e6873",
+   "actor": "seller:summarize",
+   "message": "Escrow 0x4c3d70…3f13 verified on-chain (funds locked)",
+   "data": {
+    "jobId": "0x4c3d70b7e27a27b78fcc21724a5c9180bfb08d66a045a0d70f3039376dfe3f13"
+   },
+   "at": 1795724561794
+  },
+  {
+   "type": "service-response",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "Brief — extractive summarizer answered",
+   "data": {
+    "output": {
+     "summary": "Seoul's riverside parks drew record crowds this autumn as the city extended night hours along the 한강. The city plans to add more night tours at 경복궁 and new walking routes by the 한강 next year.",
+     "sentences": [
+      "Seoul's riverside parks drew record crowds this autumn as the city extended night hours along the 한강.",
+      "The city plans to add more night tours at 경복궁 and new walking routes by the 한강 next year."
+     ],
+     "keywords": [
+      "city",
+      "night",
+      "officials",
+      "tours",
+      "경복궁"
+     ],
+     "inputSentences": 5
+    },
+    "responseHash": "0x58f280822fc0d380ecd4d5b3cc060fa7574b2c54301649a658d2b23305fd8356"
+   },
+   "at": 1795724561795
+  },
+  {
+   "type": "acceptance-signed",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "Acceptance signed over response hash 0x58f2…8356",
+   "at": 1795724561797
+  },
+  {
+   "type": "settled",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "Settled 0.05 tUSD to Brief — extractive summarizer",
+   "txHash": "0x8b8191e97d4d8e33095e91b4a5570e1afd7031b542bbf861e22ca25350864215",
+   "data": {
+    "jobId": "0x4c3d70b7e27a27b78fcc21724a5c9180bfb08d66a045a0d70f3039376dfe3f13"
+   },
+   "at": 1795724568614
+  },
+  {
+   "type": "request",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "POST /v1/romanize to Hangul — Korean romanizer",
+   "at": 1795724568615
+  },
+  {
+   "type": "payment-required",
+   "runId": "0x774e6873",
+   "actor": "seller:romanize",
+   "message": "402 Payment Required: 0.02 tUSD for Hangul — Korean romanizer",
+   "data": {
+    "accepts": [
+     {
+      "scheme": "tollgate-escrow",
+      "amount": "20000",
+      "asset": "0x111A25435cbDD4BA5fc485219B06380c8660b0E1"
+     },
+     {
+      "scheme": "exact",
+      "amount": "20000",
+      "asset": "0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6"
+     }
+    ]
+   },
+   "at": 1795724568620
+  },
+  {
+   "type": "adapter-skipped",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "hsp-gateway for exact: HSP QA MCP allow-list pending (egress IP not registered)",
+   "data": {
+    "scheme": "exact"
+   },
+   "at": 1795724568622
+  },
+  {
+   "type": "mandate-signed",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "Payment Mandate signed: 0.02 tUSD to 0x5334…38ce",
+   "data": {
+    "mandate": {
+     "jobId": "0x61114acba6d20d9042bc5375de02d45f180b16269aa2a7fe5de52e607ac169fd",
+     "principal": "0x1057373DED327bE03a80c6Ba952806A77AD8c3F5",
+     "agent": "0xbfa025d48DabAD8eEFd78837578EEf86033E1f3C",
+     "payee": "0x5334CEe174f1A549f53B9C4e51509ae4f6Bb38ce",
+     "token": "0x111A25435cbDD4BA5fc485219B06380c8660b0E1",
+     "amount": "20000",
+     "requestHash": "0x2283d4bb0ef72978c124c97c54023fa4c24caba58e34de2e3d1b786cc41dfeee",
+     "deadline": "1795724688",
+     "validUntil": "1795724688"
+    },
+    "digest": "0x2f81bfa0a2feccf0ca330604f4b3fc555c7f1e08e9189650c53a6bf06e277cab"
+   },
+   "at": 1795724568955
+  },
+  {
+   "type": "escrow-opened",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "Escrow locked 0.02 tUSD (job 0x6111…69fd)",
+   "txHash": "0x8a1bcfc1c3bf9a7d672efd613113d3d8eeba412ad936503185b541593438ef85",
+   "data": {
+    "jobId": "0x61114acba6d20d9042bc5375de02d45f180b16269aa2a7fe5de52e607ac169fd",
+    "adapter": "onchain-escrow"
+   },
+   "at": 1795724575764
+  },
+  {
+   "type": "service-verified",
+   "runId": "0x774e6873",
+   "actor": "seller:romanize",
+   "message": "Escrow 0x61114a…69fd verified on-chain (funds locked)",
+   "data": {
+    "jobId": "0x61114acba6d20d9042bc5375de02d45f180b16269aa2a7fe5de52e607ac169fd"
+   },
+   "at": 1795724576474
+  },
+  {
+   "type": "service-response",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "Hangul — Korean romanizer answered",
+   "data": {
+    "output": {
+     "romanized": "Seoul's riverside parks drew record crowds this autumn as the city extended night hours along the Hangang. The city plans to add more night tours at Gyeongbokgung and new walking routes by the Hangang next year.",
+     "hangulWords": 3
+    },
+    "responseHash": "0x95ee96b00e8bf70c5a0ddabeb2664eb5adc87b745663dbdd3212531457cdf612"
+   },
+   "at": 1795724576475
+  },
+  {
+   "type": "acceptance-signed",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "Acceptance signed over response hash 0x95ee…f612",
+   "at": 1795724576476
+  },
+  {
+   "type": "settled",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "Settled 0.02 tUSD to Hangul — Korean romanizer",
+   "txHash": "0x6cabbd0e2a22b8b21de2ce630623c71286521f2bcf55c3fe39236f320750e703",
+   "data": {
+    "jobId": "0x61114acba6d20d9042bc5375de02d45f180b16269aa2a7fe5de52e607ac169fd"
+   },
+   "at": 1795724583295
+  },
+  {
+   "type": "done",
+   "runId": "0x774e6873",
+   "actor": "buyer",
+   "message": "Task complete",
+   "data": {
+    "output": "Seoul's riverside parks drew record crowds this autumn as the city extended night hours along the Hangang. The city plans to add more night tours at Gyeongbokgung and new walking routes by the Hangang next year.",
+    "steps": [
+     {
+      "capability": "summarize",
+      "seller": "summarize",
+      "status": "settled",
+      "amount": "50000",
+      "jobId": "0x4c3d70b7e27a27b78fcc21724a5c9180bfb08d66a045a0d70f3039376dfe3f13",
+      "openTx": "0xfe67598e6d680090ed133b994489dadd1302e5ccdb949f6c77f08f9c7ba15f03",
+      "settleTx": "0x8b8191e97d4d8e33095e91b4a5570e1afd7031b542bbf861e22ca25350864215",
+      "output": {
+       "summary": "Seoul's riverside parks drew record crowds this autumn as the city extended night hours along the 한강. The city plans to add more night tours at 경복궁 and new walking routes by the 한강 next year.",
+       "sentences": [
+        "Seoul's riverside parks drew record crowds this autumn as the city extended night hours along the 한강.",
+        "The city plans to add more night tours at 경복궁 and new walking routes by the 한강 next year."
+       ],
+       "keywords": [
+        "city",
+        "night",
+        "officials",
+        "tours",
+        "경복궁"
+       ],
+       "inputSentences": 5
+      }
+     },
+     {
+      "capability": "romanize",
+      "seller": "romanize",
+      "status": "settled",
+      "amount": "20000",
+      "jobId": "0x61114acba6d20d9042bc5375de02d45f180b16269aa2a7fe5de52e607ac169fd",
+      "openTx": "0x8a1bcfc1c3bf9a7d672efd613113d3d8eeba412ad936503185b541593438ef85",
+      "settleTx": "0x6cabbd0e2a22b8b21de2ce630623c71286521f2bcf55c3fe39236f320750e703",
+      "output": {
+       "romanized": "Seoul's riverside parks drew record crowds this autumn as the city extended night hours along the Hangang. The city plans to add more night tours at Gyeongbokgung and new walking routes by the Hangang next year.",
+       "hangulWords": 3
+      }
+     }
+    ]
+   },
+   "at": 1795724583295
+  }
+ ]
+}

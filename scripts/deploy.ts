@@ -1,30 +1,50 @@
-// Deploys MockUSD (test-only) + TollEscrow to HSK Chain testnet and bootstraps the demo:
+// Deploys MockUSD (test-only) + TollEscrow and bootstraps the demo:
 // mints tUSD to the principal (deployer), approves the escrow, and sets the buyer agent's policy.
+// Networks: hskTestnet (chain 133, keys from the local key file) or localhost (Hardhat node).
 import fs from "fs";
 import path from "path";
 import { ethers, network } from "hardhat";
 import { Wallet } from "ethers";
 import { loadKeys } from "./env";
 
-const EXPLORER = "https://testnet-explorer.hskchain.net";
+const IS_LOCAL = network.config.chainId === 31337;
+const EXPLORER = IS_LOCAL ? null : "https://testnet-explorer.hskchain.net";
 const HSK_TESTNET_USDC = "0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6";
 const USD = (n: number) => ethers.parseUnits(n.toString(), 6);
+const DISPUTE_WINDOW_S = 600; // buyer has 10 minutes after a delivery proof to dispute
+const SELLER_GAS = ethers.parseEther("0.004"); // testnet HSK so payees can commit delivery proofs
+const link = (kind: "tx" | "address", v: string) => (EXPLORER ? `${EXPLORER}/${kind}/${v}` : v);
+
+async function roleAddresses() {
+  const signers = await ethers.getSigners();
+  if (IS_LOCAL) {
+    return {
+      deployer: signers[0],
+      buyerAgent: signers[1].address,
+      sellers: { summarize: signers[2].address, romanize: signers[3].address },
+    };
+  }
+  const keys = loadKeys();
+  return {
+    deployer: signers[0],
+    buyerAgent: new Wallet(keys.BUYER_AGENT_PRIVATE_KEY).address,
+    sellers: {
+      summarize: new Wallet(keys.SELLER_SUMMARIZE_PRIVATE_KEY).address,
+      romanize: new Wallet(keys.SELLER_ROMANIZE_PRIVATE_KEY).address,
+    },
+  };
+}
 
 async function main() {
-  if (network.config.chainId !== 133) throw new Error("This script only targets HSK Chain testnet (133)");
-  const keys = loadKeys();
-  const [deployer] = await ethers.getSigners();
-  const buyerAgent = new Wallet(keys.BUYER_AGENT_PRIVATE_KEY).address;
-  const sellers = {
-    summarize: new Wallet(keys.SELLER_SUMMARIZE_PRIVATE_KEY).address,
-    romanize: new Wallet(keys.SELLER_ROMANIZE_PRIVATE_KEY).address,
-  };
+  if (network.config.chainId !== 133 && !IS_LOCAL) throw new Error("Only HSK Chain testnet (133) or localhost");
+  const { deployer, buyerAgent, sellers } = await roleAddresses();
   const txs: Record<string, string> = {};
 
   const token = await ethers.deployContract("MockUSD");
   await token.waitForDeployment();
   txs.deployMockUSD = token.deploymentTransaction()!.hash;
-  const escrow = await ethers.deployContract("TollEscrow");
+  // arbiter = deployer for the hackathon demo (see README: replace with a multisig / HSP dispute desk)
+  const escrow = await ethers.deployContract("TollEscrow", [deployer.address, DISPUTE_WINDOW_S]);
   await escrow.waitForDeployment();
   txs.deployTollEscrow = escrow.deploymentTransaction()!.hash;
   const escrowAddr = await escrow.getAddress();
@@ -34,30 +54,39 @@ async function main() {
     const tx = await p;
     await tx.wait();
     txs[name] = tx.hash;
-    console.log(`${name}: ${EXPLORER}/tx/${tx.hash}`);
+    console.log(`${name}: ${link("tx", tx.hash)}`);
   };
   await step("mintPrincipal", token.mint(deployer.address, USD(1000)));
   await step("approveEscrow", token.approve(escrowAddr, ethers.MaxUint256));
   // buyer agent may spend at most 0.50 tUSD per call and 5 tUSD per day of the principal's funds
   await step("setPolicyTUSD", escrow.setPolicy(buyerAgent, tokenAddr, USD(0.5), USD(5)));
-  // same policy pre-registered for the official HSK-testnet USDC, for when test USDC is obtainable
-  await step("setPolicyUSDC", escrow.setPolicy(buyerAgent, HSK_TESTNET_USDC, USD(0.5), USD(5)));
+  if (!IS_LOCAL) {
+    for (const [name, addr] of Object.entries(sellers)) {
+      if ((await ethers.provider.getBalance(addr)) < SELLER_GAS / 2n) {
+        await step(`gas_${name}`, deployer.sendTransaction({ to: addr, value: SELLER_GAS }));
+      }
+    }
+    // same policy pre-registered for the official HSK-testnet USDC, for when test USDC is obtainable
+    await step("setPolicyUSDC", escrow.setPolicy(buyerAgent, HSK_TESTNET_USDC, USD(0.5), USD(5)));
+  }
 
   const out = {
-    network: "hskTestnet",
-    chainId: 133,
-    rpc: "https://testnet.hsk.xyz",
+    network: network.name,
+    chainId: network.config.chainId,
+    rpc: IS_LOCAL ? "http://127.0.0.1:8545" : "https://testnet.hsk.xyz",
     explorer: EXPLORER,
-    contracts: { TollEscrow: escrowAddr, MockUSD: tokenAddr, USDC: HSK_TESTNET_USDC },
+    contracts: { TollEscrow: escrowAddr, MockUSD: tokenAddr, ...(IS_LOCAL ? {} : { USDC: HSK_TESTNET_USDC }) },
     roles: { principal: deployer.address, relayer: deployer.address, buyerAgent, sellers },
     policy: { maxPerCall: "0.5", dailyLimit: "5" },
+    arbiter: deployer.address,
+    disputeWindowSeconds: DISPUTE_WINDOW_S,
     txs,
     deployedAt: new Date().toISOString(),
   };
-  const file = path.join(__dirname, "..", "deployments", "hskTestnet.json");
+  const file = path.join(__dirname, "..", "deployments", `${network.name}.json`);
   fs.writeFileSync(file, JSON.stringify(out, null, 2) + "\n");
-  console.log(`TollEscrow: ${EXPLORER}/address/${escrowAddr}`);
-  console.log(`MockUSD:    ${EXPLORER}/address/${tokenAddr}`);
+  console.log(`TollEscrow: ${link("address", escrowAddr)}`);
+  console.log(`MockUSD:    ${link("address", tokenAddr)}`);
 }
 
 main().catch((e) => {

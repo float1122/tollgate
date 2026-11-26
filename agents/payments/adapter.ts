@@ -24,7 +24,7 @@ export interface SettlementContext {
 
 export interface SettlementReceipt {
   txHash?: string;
-  status: "settled" | "finalized" | "pending";
+  status: "settled" | "finalized" | "pending" | "disputed";
 }
 
 export interface PaymentAdapter {
@@ -35,6 +35,8 @@ export interface PaymentAdapter {
   pay(ctx: PaymentContext): Promise<PaymentProof>;
   settle(ctx: SettlementContext): Promise<SettlementReceipt>;
   refund(jobId: string): Promise<SettlementReceipt>;
+  /** Contest a delivered response (agent-signed, relayer-submitted). */
+  dispute(jobId: string, disputeSignature: string): Promise<SettlementReceipt>;
 }
 
 export class PaymentRejectedError extends Error {

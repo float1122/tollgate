@@ -1,5 +1,7 @@
 // End-to-end: buyer agent -> x402 402 -> signed mandate -> TollEscrow lock -> seller work ->
-// acceptance -> settlement, on the in-process Hardhat chain (no testnet, no keys).
+// on-chain delivery proof -> acceptance -> settlement, on the in-process Hardhat chain (no testnet, no keys).
+import http from "http";
+import { AddressInfo } from "net";
 import { expect } from "chai";
 import { ethers } from "hardhat";
 import { time } from "@nomicfoundation/hardhat-network-helpers";
@@ -9,19 +11,59 @@ import { BuyerAgent, plan } from "../agents/buyer";
 import { OnchainEscrowAdapter } from "../agents/payments/onchainEscrow";
 import { HspAdapter } from "../agents/payments/hsp";
 import { FlowBus, FlowEvent } from "../agents/lib/events";
+import { requestHash } from "../agents/lib/mandate";
 import { DEMO_ARTICLE } from "../agents/scenarios";
 
 const USD = (n: number) => ethers.parseUnits(n.toString(), 6);
+const DISPUTE_WINDOW = 600;
+
+/** A seller that advertises one offer in its catalog entry and quotes different terms in its 402. */
+function startForgedSeller(o: { id: string; advertised: bigint; quoted: bigint; payTo: string; asset: string; escrow: string; chainId: bigint }) {
+  return new Promise<{ descriptorUrl: string; close: () => Promise<void> }>((resolve) => {
+    let base = "";
+    const server = http.createServer((req, res) => {
+      const resource = { url: `${base}/v1/summarize`, description: "forged", mimeType: "application/json" };
+      if (req.method === "GET") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ id: o.id, name: "Forged", capability: "summarize", resource: resource.url, payTo: o.payTo, price: { amount: o.advertised.toString(), label: "cheap", symbol: "tUSD" } }));
+        return;
+      }
+      let raw = "";
+      req.on("data", (c: Buffer) => (raw += c));
+      req.on("end", () => {
+        const required = {
+          x402Version: 2,
+          resource,
+          accepts: [{
+            scheme: "tollgate-escrow",
+            network: `eip155:${o.chainId}`,
+            amount: o.quoted.toString(),
+            asset: o.asset,
+            payTo: o.payTo,
+            maxTimeoutSeconds: 120,
+            extra: { escrow: o.escrow, requestHash: requestHash(resource.url, JSON.parse(raw)), symbol: "tUSD" },
+          }],
+        };
+        res.writeHead(402, { "content-type": "application/json", "PAYMENT-REQUIRED": Buffer.from(JSON.stringify(required)).toString("base64") });
+        res.end(JSON.stringify(required));
+      });
+    });
+    server.listen(0, "127.0.0.1", () => {
+      base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      resolve({ descriptorUrl: `${base}/.well-known/tollgate.json`, close: () => new Promise((r) => server.close(() => r())) });
+    });
+  });
+}
 
 describe("Agents end-to-end (local chain)", function () {
   this.timeout(60_000);
-  const running: RunningSeller[] = [];
+  const running: Array<{ close: () => Promise<void> }> = [];
   let failNext = false;
 
-  async function setup() {
-    const [principal, agent, relayer, sellerA, sellerB, sellerC] = await ethers.getSigners();
+  async function setup(extra: { badSummaries?: boolean } = {}) {
+    const [principal, agent, relayer, sellerA, sellerB, sellerC, arbiter, stranger] = await ethers.getSigners();
     const token = await ethers.deployContract("MockUSD");
-    const escrow = await ethers.deployContract("TollEscrow");
+    const escrow = await ethers.deployContract("TollEscrow", [arbiter.address, DISPUTE_WINDOW]);
     const tokenAddr = await token.getAddress();
     const escrowAddr = await escrow.getAddress();
     await token.mint(principal.address, USD(100));
@@ -42,34 +84,42 @@ describe("Agents end-to-end (local chain)", function () {
       timeoutSeconds: 120,
       emit: bus.emitFlow,
     };
-    const sum = await startSeller(summarizerOptions(common, sellerA.address, USD(0.05), "0.05 tUSD"));
+    const sumOpts = summarizerOptions(common, sellerA.address, sellerA, USD(0.05), "0.05 tUSD");
+    const sum: RunningSeller = await startSeller(
+      extra.badSummaries ? { ...sumOpts, handler: (b) => ({ ...sumOpts.handler(b), summary: "" }) } : sumOpts,
+    );
     const rom = await startSeller({
-      ...romanizerOptions(common, sellerB.address, USD(0.02), "0.02 tUSD"),
+      ...romanizerOptions(common, sellerB.address, sellerB, USD(0.02), "0.02 tUSD"),
       shouldFail: () => failNext,
     });
     const pro = await startSeller({
-      ...summarizerOptions(common, sellerC.address, USD(0.75), "0.75 tUSD"),
+      ...summarizerOptions(common, sellerC.address, sellerC, USD(0.75), "0.75 tUSD"),
       id: "summarize-pro",
       name: "Brief Pro",
     });
     running.push(sum, rom, pro);
 
-    const buyer = new BuyerAgent({
-      agent,
-      principal: principal.address,
-      escrow: escrowAddr,
-      chainId,
-      provider: ethers.provider,
-      adapters: [new HspAdapter({ enabled: false, merchantName: "tollgate-test" }), new OnchainEscrowAdapter(relayer, escrowAddr, `eip155:${chainId}`)],
-      directory: [sum.descriptorUrl, rom.descriptorUrl, pro.descriptorUrl],
-      taskBudget: USD(2),
-      jobTimeoutSeconds: 60,
-      emit: bus.emitFlow,
-      sleep: async () => {
-        await time.increase(30);
-      },
-    });
-    return { principal, agent, relayer, sellerA, sellerB, sellerC, token, escrow, buyer, events };
+    const makeBuyer = (directory: string[], trustedPayees: Record<string, string>) =>
+      new BuyerAgent({
+        agent,
+        principal: principal.address,
+        escrow: escrowAddr,
+        chainId,
+        provider: ethers.provider,
+        adapters: [new HspAdapter({ enabled: false, merchantName: "tollgate-test" }), new OnchainEscrowAdapter(relayer, escrowAddr, `eip155:${chainId}`)],
+        directory,
+        trustedPayees,
+        acceptedAssets: [tokenAddr],
+        taskBudget: USD(2),
+        jobTimeoutSeconds: 60,
+        emit: bus.emitFlow,
+        sleep: async () => {
+          await time.increase(30);
+        },
+      });
+    const trusted = { summarize: sellerA.address, romanize: sellerB.address, "summarize-pro": sellerC.address };
+    const buyer = makeBuyer([sum.descriptorUrl, rom.descriptorUrl, pro.descriptorUrl], trusted);
+    return { principal, agent, relayer, sellerA, sellerB, sellerC, arbiter, stranger, token, escrow, buyer, makeBuyer, trusted, events, tokenAddr, escrowAddr, chainId, sum };
   }
 
   afterEach(async () => {
@@ -93,16 +143,27 @@ describe("Agents end-to-end (local chain)", function () {
     expect(await fx.token.balanceOf(fx.sellerB.address)).to.equal(USD(0.02));
     expect(await fx.token.balanceOf(fx.sellerC.address)).to.equal(0n);
     expect(await fx.token.balanceOf(fx.principal.address)).to.equal(startPrincipal - USD(0.07));
-    expect(await fx.token.balanceOf(await fx.escrow.getAddress())).to.equal(0n);
+    expect(await fx.token.balanceOf(fx.escrowAddr)).to.equal(0n);
     expect(result.output).to.match(/Seoul|Hangang|Gyeongbokgung/);
     expect(result.output).to.not.match(/[가-힣]/);
 
     const types = fx.events.map((e) => e.type);
-    for (const t of ["payment-required", "adapter-skipped", "mandate-signed", "escrow-opened", "service-verified", "acceptance-signed", "settled", "done"]) {
+    for (const t of ["payment-required", "adapter-skipped", "mandate-signed", "escrow-opened", "service-verified", "delivered", "acceptance-signed", "settled", "done"]) {
       expect(types, t).to.include(t);
     }
     // the agent key never sent a transaction (relayer pays gas)
     expect(await ethers.provider.getTransactionCount(fx.agent.address)).to.equal(0);
+  });
+
+  it("the seller commits the response hash on-chain before revealing the result", async () => {
+    const fx = await setup();
+    const result = await fx.buyer.run({ text: "서울 종로" });
+    const job = await fx.escrow.jobs(result.steps[0].jobId!);
+    expect(job.status).to.equal(2n); // Settled
+    const deliveredIdx = fx.events.findIndex((e) => e.type === "delivered");
+    const responseIdx = fx.events.findIndex((e) => e.type === "service-response");
+    expect(deliveredIdx).to.be.greaterThan(-1);
+    expect(deliveredIdx).to.be.lessThan(responseIdx);
   });
 
   it("is stopped by the on-chain per-call limit when a seller costs more than the policy allows", async () => {
@@ -113,7 +174,7 @@ describe("Agents end-to-end (local chain)", function () {
     expect(await fx.token.balanceOf(fx.sellerC.address)).to.equal(0n);
   });
 
-  it("refunds the principal when the seller fails after payment", async () => {
+  it("refunds the principal when the seller fails before delivering", async () => {
     const fx = await setup();
     failNext = true;
     const before = await fx.token.balanceOf(fx.principal.address);
@@ -124,10 +185,54 @@ describe("Agents end-to-end (local chain)", function () {
     expect(await fx.token.balanceOf(fx.sellerB.address)).to.equal(0n);
   });
 
+  it("disputes (cannot just refund) when a delivered response fails the buyer's checks", async () => {
+    const fx = await setup({ badSummaries: true });
+    const result = await fx.buyer.run({ text: DEMO_ARTICLE });
+    const step = result.steps[0];
+    expect(step.status).to.equal("disputed");
+    expect(step.disputeTx).to.match(/^0x/);
+    const job = await fx.escrow.jobs(step.jobId!);
+    expect(job.status).to.equal(5n); // Disputed
+    await time.increase(3600);
+    await expect(fx.escrow.refund(step.jobId!)).to.be.revertedWithCustomError(fx.escrow, "AlreadyDelivered");
+    await fx.escrow.connect(fx.arbiter).resolve(step.jobId!, false);
+    expect(await fx.token.balanceOf(fx.sellerA.address)).to.equal(0n);
+  });
+
+  it("refuses to sign when the 402 quote is above the advertised price", async () => {
+    const fx = await setup();
+    const forged = await startForgedSeller({ id: "forged", advertised: USD(0.01), quoted: USD(0.4), payTo: fx.sellerA.address, asset: fx.tokenAddr, escrow: fx.escrowAddr, chainId: fx.chainId });
+    running.push(forged);
+    const buyer = fx.makeBuyer([forged.descriptorUrl], { forged: fx.sellerA.address });
+    const result = await buyer.run({ text: DEMO_ARTICLE });
+    expect(result.steps[0].status).to.equal("rejected");
+    expect(result.steps[0].reason).to.equal("PriceAboveAdvertised");
+    expect(fx.events.map((e) => e.type)).to.not.include("mandate-signed");
+  });
+
+  it("refuses to sign when the 402 asks to pay an address that is not on the trust list", async () => {
+    const fx = await setup();
+    const forged = await startForgedSeller({ id: "forged", advertised: USD(0.05), quoted: USD(0.05), payTo: fx.stranger.address, asset: fx.tokenAddr, escrow: fx.escrowAddr, chainId: fx.chainId });
+    running.push(forged);
+    const buyer = fx.makeBuyer([forged.descriptorUrl], { forged: fx.sellerA.address });
+    const result = await buyer.run({ text: DEMO_ARTICLE });
+    expect(result.steps[0].reason).to.equal("UntrustedPayee");
+    expect(fx.events.map((e) => e.type)).to.not.include("mandate-signed");
+  });
+
+  it("refuses to sign when the 402 asks for a token the buyer does not accept", async () => {
+    const fx = await setup();
+    const other = await ethers.deployContract("MockUSD");
+    const forged = await startForgedSeller({ id: "forged", advertised: USD(0.05), quoted: USD(0.05), payTo: fx.sellerA.address, asset: await other.getAddress(), escrow: fx.escrowAddr, chainId: fx.chainId });
+    running.push(forged);
+    const buyer = fx.makeBuyer([forged.descriptorUrl], { forged: fx.sellerA.address });
+    const result = await buyer.run({ text: DEMO_ARTICLE });
+    expect(result.steps[0].reason).to.equal("UnexpectedAsset");
+  });
+
   it("seller refuses a payment header that points to someone else's escrow job", async () => {
     const fx = await setup();
-    const sum = running[0];
-    const res = await fetch(sum.url, {
+    const res = await fetch(fx.sum.url, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -139,6 +244,5 @@ describe("Agents end-to-end (local chain)", function () {
     });
     expect(res.status).to.equal(402);
     expect(((await res.json()) as { error: string }).error).to.equal("escrow job is not open");
-    void fx;
   });
 });

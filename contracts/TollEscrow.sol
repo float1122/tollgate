@@ -14,6 +14,11 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 ///         submits it, which locks the stablecoin from the principal. When the agent has seen the
 ///         service response it signs an Acceptance over the response hash, and anyone can settle
 ///         to the payee. If nobody settles before the deadline, anyone can refund the principal.
+///
+///         Delivery proof: before revealing a result the payee commits its hash with `deliver`.
+///         A delivered job cannot be refunded by timeout; it pays the payee by default after the
+///         dispute window, unless the agent/principal disputes (gasless signature) inside the window,
+///         in which case the arbiter decides.
 contract TollEscrow is EIP712, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -21,12 +26,15 @@ contract TollEscrow is EIP712, ReentrancyGuard {
         None,
         Open,
         Settled,
-        Refunded
+        Refunded,
+        Delivered,
+        Disputed
     }
 
     enum RefundReason {
         Timeout,
-        Rejected
+        Rejected,
+        Arbitrated
     }
 
     struct Mandate {
@@ -51,6 +59,7 @@ contract TollEscrow is EIP712, ReentrancyGuard {
         bytes32 responseHash;
         uint64 deadline;
         uint64 day; // spending window the amount was counted in
+        uint64 deliveredAt;
         Status status;
     }
 
@@ -63,7 +72,11 @@ contract TollEscrow is EIP712, ReentrancyGuard {
         "Mandate(bytes32 jobId,address principal,address agent,address payee,address token,uint256 amount,bytes32 requestHash,uint64 deadline,uint64 validUntil)"
     );
     bytes32 public constant ACCEPTANCE_TYPEHASH = keccak256("Acceptance(bytes32 jobId,bytes32 responseHash)");
+    bytes32 public constant DISPUTE_TYPEHASH = keccak256("Dispute(bytes32 jobId)");
     uint64 public constant MAX_JOB_DURATION = 7 days;
+
+    address public immutable arbiter;
+    uint64 public immutable disputeWindow;
 
     mapping(bytes32 => Job) public jobs;
     /// principal => agent => token => policy
@@ -84,6 +97,8 @@ contract TollEscrow is EIP712, ReentrancyGuard {
         bytes32 requestHash,
         uint64 deadline
     );
+    event JobDelivered(bytes32 indexed jobId, bytes32 responseHash);
+    event JobDisputed(bytes32 indexed jobId);
     event JobSettled(bytes32 indexed jobId, address indexed payee, address token, uint256 amount, bytes32 responseHash);
     event JobRefunded(
         bytes32 indexed jobId, address indexed principal, address token, uint256 amount, RefundReason reason
@@ -101,8 +116,17 @@ contract TollEscrow is EIP712, ReentrancyGuard {
     error DeadlinePassed();
     error DeadlineNotReached();
     error NotPayee();
+    error NotArbiter();
+    error NotDelivered();
+    error AlreadyDelivered();
+    error ResponseMismatch();
+    error DisputeWindowOpen();
+    error DisputeWindowClosed();
 
-    constructor() EIP712("Tollgate", "1") {}
+    constructor(address arbiter_, uint64 disputeWindow_) EIP712("Tollgate", "1") {
+        arbiter = arbiter_;
+        disputeWindow = disputeWindow_;
+    }
 
     /// @notice Set or revoke (both limits zero) the spending policy of `agent` for `token`.
     function setPolicy(address agent, address token, uint128 maxPerCall, uint128 dailyLimit) external {
@@ -131,6 +155,7 @@ contract TollEscrow is EIP712, ReentrancyGuard {
             responseHash: bytes32(0),
             deadline: m.deadline,
             day: day,
+            deliveredAt: 0,
             status: Status.Open
         });
 
@@ -138,20 +163,63 @@ contract TollEscrow is EIP712, ReentrancyGuard {
         emit JobOpened(m.jobId, m.principal, m.agent, m.payee, m.token, m.amount, m.requestHash, m.deadline);
     }
 
-    /// @notice Pay the payee once the agent (or principal) accepted the response with this hash.
-    function settle(bytes32 jobId, bytes32 responseHash, bytes calldata acceptanceSig) external nonReentrant {
+    /// @notice Payee commits the hash of its response on-chain before revealing the response.
+    function deliver(bytes32 jobId, bytes32 responseHash) external {
         Job storage job = jobs[jobId];
         if (job.status != Status.Open) revert JobNotOpen();
+        if (msg.sender != job.payee) revert NotPayee();
         if (block.timestamp > job.deadline) revert DeadlinePassed();
+        job.status = Status.Delivered;
+        job.responseHash = responseHash;
+        job.deliveredAt = uint64(block.timestamp);
+        emit JobDelivered(jobId, responseHash);
+    }
+
+    /// @notice Pay the payee once the agent (or principal) accepted the response with this hash.
+    ///         Works on an open job (before the deadline) or a delivered/disputed one (hash must match).
+    function settle(bytes32 jobId, bytes32 responseHash, bytes calldata acceptanceSig) external nonReentrant {
+        Job storage job = jobs[jobId];
+        if (job.status == Status.Open) {
+            if (block.timestamp > job.deadline) revert DeadlinePassed();
+        } else if (job.status == Status.Delivered || job.status == Status.Disputed) {
+            if (responseHash != job.responseHash) revert ResponseMismatch();
+        } else {
+            revert JobNotOpen();
+        }
         address signer = ECDSA.recover(
             _hashTypedDataV4(keccak256(abi.encode(ACCEPTANCE_TYPEHASH, jobId, responseHash))), acceptanceSig
         );
         if (signer != job.agent && signer != job.principal) revert BadSignature();
-
-        job.status = Status.Settled;
         job.responseHash = responseHash;
-        IERC20(job.token).safeTransfer(job.payee, job.amount);
-        emit JobSettled(jobId, job.payee, job.token, job.amount, responseHash);
+        _pay(jobId, job);
+    }
+
+    /// @notice After the dispute window, a delivered job pays the payee. Callable by anyone.
+    function claim(bytes32 jobId) external nonReentrant {
+        Job storage job = jobs[jobId];
+        if (job.status != Status.Delivered) revert NotDelivered();
+        if (block.timestamp <= job.deliveredAt + disputeWindow) revert DisputeWindowOpen();
+        _pay(jobId, job);
+    }
+
+    /// @notice Agent or principal contests a delivery (signed, so a relayer can submit it gaslessly).
+    function dispute(bytes32 jobId, bytes calldata disputeSig) external {
+        Job storage job = jobs[jobId];
+        if (job.status != Status.Delivered) revert NotDelivered();
+        if (block.timestamp > job.deliveredAt + disputeWindow) revert DisputeWindowClosed();
+        address signer = ECDSA.recover(_hashTypedDataV4(keccak256(abi.encode(DISPUTE_TYPEHASH, jobId))), disputeSig);
+        if (signer != job.agent && signer != job.principal) revert BadSignature();
+        job.status = Status.Disputed;
+        emit JobDisputed(jobId);
+    }
+
+    /// @notice Arbiter settles a disputed job either way.
+    function resolve(bytes32 jobId, bool payPayee) external nonReentrant {
+        Job storage job = jobs[jobId];
+        if (msg.sender != arbiter) revert NotArbiter();
+        if (job.status != Status.Disputed) revert JobNotOpen();
+        if (payPayee) _pay(jobId, job);
+        else _refund(jobId, job, RefundReason.Arbitrated);
     }
 
     /// @notice The payee declines the job; funds return to the principal right away.
@@ -165,6 +233,7 @@ contract TollEscrow is EIP712, ReentrancyGuard {
     /// @notice After the deadline anyone can return unsettled funds to the principal.
     function refund(bytes32 jobId) external nonReentrant {
         Job storage job = jobs[jobId];
+        if (job.status == Status.Delivered || job.status == Status.Disputed) revert AlreadyDelivered();
         if (job.status != Status.Open) revert JobNotOpen();
         if (block.timestamp <= job.deadline) revert DeadlineNotReached();
         _refund(jobId, job, RefundReason.Timeout);
@@ -185,6 +254,12 @@ contract TollEscrow is EIP712, ReentrancyGuard {
         uint256 newSpent = spent[principal][agent][token][day] + amount;
         if (newSpent > p.dailyLimit) revert DailyLimitExceeded();
         spent[principal][agent][token][day] = newSpent;
+    }
+
+    function _pay(bytes32 jobId, Job storage job) private {
+        job.status = Status.Settled;
+        IERC20(job.token).safeTransfer(job.payee, job.amount);
+        emit JobSettled(jobId, job.payee, job.token, job.amount, job.responseHash);
     }
 
     function _refund(bytes32 jobId, Job storage job, RefundReason reason) private {

@@ -1,4 +1,5 @@
 // The two seller agents of the demo: real deterministic text services.
+import type { Signer } from "ethers";
 import { BadRequestError, SellerOptions } from "./seller";
 import { summarize } from "./services/summarize";
 import { romanize } from "./services/romanize";
@@ -12,11 +13,18 @@ function textField(body: Record<string, unknown>): string {
   return text;
 }
 
-type Common = Omit<SellerOptions, "id" | "name" | "description" | "path" | "capability" | "price" | "priceLabel" | "payTo" | "handler">;
+type Common = Omit<SellerOptions, "id" | "name" | "description" | "path" | "capability" | "price" | "priceLabel" | "payTo" | "deliverer" | "handler">;
 
-export function summarizerOptions(common: Common, payTo: string, price: bigint, priceLabel: string): SellerOptions {
+export function summarizerOptions(
+  common: Common,
+  payTo: string,
+  deliverer: Signer,
+  price: bigint,
+  priceLabel: string,
+): SellerOptions {
   return {
     ...common,
+    deliverer,
     id: "summarize",
     name: "Brief — extractive summarizer",
     description: "Summarizes English text into its key sentences and keywords",
@@ -32,9 +40,16 @@ export function summarizerOptions(common: Common, payTo: string, price: bigint, 
   };
 }
 
-export function romanizerOptions(common: Common, payTo: string, price: bigint, priceLabel: string): SellerOptions {
+export function romanizerOptions(
+  common: Common,
+  payTo: string,
+  deliverer: Signer,
+  price: bigint,
+  priceLabel: string,
+): SellerOptions {
   return {
     ...common,
+    deliverer,
     id: "romanize",
     name: "Hangul — Korean romanizer",
     description: "Romanizes Korean (Hangul) with the Revised Romanization rules",

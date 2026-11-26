@@ -1,13 +1,15 @@
 // Buyer agent: takes a task, plans which paid services it needs (rule-based, no LLM key),
 // discovers sellers, answers their x402 402 terms with a signed Payment Mandate, pays through a
 // PaymentAdapter, checks the response, signs an Acceptance and settles (or refunds on failure).
-import { Provider, Signer, TypedDataEncoder, hexlify, keccak256, randomBytes, toUtf8Bytes } from "ethers";
+import { Contract, Provider, Signer, TypedDataEncoder, hexlify, keccak256, randomBytes, toUtf8Bytes } from "ethers";
+import { ESCROW_ABI, JobStatus } from "./lib/abi";
 import {
   Mandate,
   mandateToJson,
   requestHash,
   responseHash,
   signAcceptance,
+  signDispute,
   signMandate,
   tollgateDomain,
   MANDATE_TYPES,
@@ -38,6 +40,7 @@ export interface ServiceDescriptor {
   name: string;
   capability: string;
   resource: string;
+  payTo: string;
   price: { amount: string; label: string; symbol: string };
 }
 
@@ -50,12 +53,13 @@ export interface Task {
 export interface StepResult {
   capability: string;
   seller: string;
-  status: "settled" | "refunded" | "rejected" | "failed";
+  status: "settled" | "refunded" | "disputed" | "rejected" | "failed";
   amount?: string;
   jobId?: string;
   openTx?: string;
   settleTx?: string;
   refundTx?: string;
+  disputeTx?: string;
   reason?: string;
   output?: Record<string, unknown>;
 }
@@ -74,6 +78,10 @@ export interface BuyerOptions {
   provider: Provider;
   adapters: PaymentAdapter[];
   directory: string[]; // seller descriptor URLs
+  /** seller id -> payee address the buyer trusts; a 402 asking to pay anyone else is refused */
+  trustedPayees: Record<string, string>;
+  /** token addresses the buyer is willing to pay in */
+  acceptedAssets: string[];
   taskBudget: bigint; // soft, off-chain cap per task; per-call/daily caps are enforced on-chain
   jobTimeoutSeconds: number;
   emit: Emit;
@@ -203,7 +211,12 @@ export class BuyerAgent {
     if (!chosen) return { capability, seller: seller.id, status: "failed", reason: "no usable payment path" };
     const { req, adapter } = chosen;
 
-    // 3. sanity checks before signing anything
+    // 3. sanity checks before signing anything: the 402 terms must match the advertised offer
+    const termsProblem = this.checkTerms(seller, req);
+    if (termsProblem) {
+      say("terms-rejected", `402 terms refused: ${termsProblem}`, { data: { reason: termsProblem } });
+      return { capability, seller: seller.id, status: "rejected", reason: termsProblem };
+    }
     const rh = requestHash(terms.resource.url, body);
     if (req.extra.requestHash && req.extra.requestHash !== rh) {
       say("error", "Seller quoted a different request hash; refusing to pay");
@@ -255,23 +268,22 @@ export class BuyerAgent {
     const payload: PaymentPayload = { x402Version: X402_VERSION, resource: terms.resource, accepted: req, payload: proof.payload };
     const paid = await this.post(seller.resource, body, runId, encodeHeader(payload));
     if (paid.status !== 200) {
-      say("service-failed", `Seller answered HTTP ${paid.status}; waiting for the escrow deadline to refund`);
-      return this.refundAfterDeadline(runId, adapter, base, mandate.deadline);
+      say("service-failed", `Seller answered HTTP ${paid.status}`);
+      return this.recover(runId, adapter, base, mandate.deadline);
     }
 
     // 7. check what we got, then accept exactly those bytes
     const rhResp = responseHash(paid.text);
     const sellerSays = decodeHeader<SettlementResponse>(paid.headers.get(HEADER_RESPONSE));
-    let output: Record<string, unknown>;
+    let output: Record<string, unknown> = {};
     try {
       output = JSON.parse(paid.text) as Record<string, unknown>;
     } catch {
-      say("service-failed", "Response is not JSON; not accepting");
-      return this.refundAfterDeadline(runId, adapter, base, mandate.deadline);
+      output = {};
     }
     if (sellerSays.extra.responseHash !== rhResp || !acceptable(capability, output)) {
       say("service-failed", "Response failed the buyer's checks; not accepting");
-      return this.refundAfterDeadline(runId, adapter, base, mandate.deadline);
+      return this.recover(runId, adapter, base, mandate.deadline);
     }
     say("service-response", `${seller.name} answered`, { data: { output, responseHash: rhResp } });
 
@@ -283,6 +295,35 @@ export class BuyerAgent {
       data: { jobId: mandate.jobId },
     });
     return { ...base, status: "settled", settleTx: receipt.txHash, output };
+  }
+
+  /** Seller check: price <= advertised, asset accepted, payee on the trust list. */
+  private checkTerms(seller: ServiceDescriptor, req: PaymentRequirements): string | null {
+    const trusted = this.o.trustedPayees[seller.id];
+    if (!trusted || trusted.toLowerCase() !== req.payTo.toLowerCase()) return "UntrustedPayee";
+    if (!this.o.acceptedAssets.some((a) => a.toLowerCase() === req.asset.toLowerCase())) return "UnexpectedAsset";
+    if (BigInt(req.amount) > BigInt(seller.price.amount)) return "PriceAboveAdvertised";
+    return null;
+  }
+
+  /** No usable answer: dispute if the seller already committed a delivery, else refund after the deadline. */
+  private async recover(runId: string, adapter: PaymentAdapter, base: StepResult, deadline: bigint): Promise<StepResult> {
+    const escrow = new Contract(this.o.escrow, ESCROW_ABI, this.o.provider);
+    const job = await escrow.jobs(base.jobId!);
+    if (Number(job.status) === JobStatus.Delivered) {
+      const domain = tollgateDomain(this.o.chainId, this.o.escrow);
+      const sig = await signDispute(this.o.agent, domain, base.jobId!);
+      const receipt = await adapter.dispute(base.jobId!, sig);
+      this.o.emit({
+        type: "disputed",
+        runId,
+        actor: "buyer",
+        message: "Delivered response rejected: dispute filed inside the window, funds frozen for the arbiter",
+        txHash: receipt.txHash,
+      });
+      return { ...base, status: "disputed", disputeTx: receipt.txHash };
+    }
+    return this.refundAfterDeadline(runId, adapter, base, deadline);
   }
 
   private async refundAfterDeadline(runId: string, adapter: PaymentAdapter, base: StepResult, deadline: bigint): Promise<StepResult> {

@@ -5,6 +5,7 @@ import type { HardhatEthersSigner } from "@nomicfoundation/hardhat-ethers/signer
 
 const USD = (n: number) => ethers.parseUnits(n.toString(), 6);
 const DAY = 24 * 60 * 60;
+const DISPUTE_WINDOW = 3600;
 
 interface Mandate {
   jobId: string;
@@ -31,6 +32,7 @@ const MANDATE_TYPES = {
     { name: "validUntil", type: "uint64" },
   ],
 };
+const DISPUTE_TYPES = { Dispute: [{ name: "jobId", type: "bytes32" }] };
 const ACCEPTANCE_TYPES = {
   Acceptance: [
     { name: "jobId", type: "bytes32" },
@@ -39,16 +41,16 @@ const ACCEPTANCE_TYPES = {
 };
 
 async function deployFixture() {
-  const [principal, agent, seller, relayer, stranger] = await ethers.getSigners();
+  const [principal, agent, seller, relayer, stranger, arbiter] = await ethers.getSigners();
   const token = await ethers.deployContract("MockUSD");
-  const escrow = await ethers.deployContract("TollEscrow");
+  const escrow = await ethers.deployContract("TollEscrow", [arbiter.address, DISPUTE_WINDOW]);
   await token.mint(principal.address, USD(1000));
   await token.connect(principal).approve(await escrow.getAddress(), ethers.MaxUint256);
   // principal lets its agent spend up to 5 per call and 20 per day
   await escrow.connect(principal).setPolicy(agent.address, await token.getAddress(), USD(5), USD(20));
   const chainId = (await ethers.provider.getNetwork()).chainId;
   const domain = { name: "Tollgate", version: "1", chainId, verifyingContract: await escrow.getAddress() };
-  return { principal, agent, seller, relayer, stranger, token, escrow, domain };
+  return { principal, agent, seller, relayer, stranger, arbiter, token, escrow, domain };
 }
 
 type Fx = Awaited<ReturnType<typeof deployFixture>>;
@@ -77,6 +79,10 @@ async function signMandate(fx: Fx, m: Mandate, signer: HardhatEthersSigner = fx.
 
 async function signAcceptance(fx: Fx, jobId: string, responseHash: string, signer: HardhatEthersSigner = fx.agent) {
   return signer.signTypedData(fx.domain, ACCEPTANCE_TYPES, { jobId, responseHash });
+}
+
+async function signDispute(fx: Fx, jobId: string, signer: HardhatEthersSigner = fx.agent) {
+  return signer.signTypedData(fx.domain, DISPUTE_TYPES, { jobId });
 }
 
 async function openJob(fx: Fx, overrides: Partial<Mandate> = {}) {
@@ -300,6 +306,104 @@ describe("TollEscrow", () => {
       await expect(fx.escrow.settle(m.jobId, ethers.id("something else"), acc)).to.be.revertedWithCustomError(
         fx.escrow,
         "BadSignature",
+      );
+    });
+  });
+  describe("delivery proof (seller commits the response hash before revealing the result)", () => {
+    async function delivered(fx: Fx) {
+      const m = await openJob(fx);
+      const rh = ethers.id("delivered response");
+      await expect(fx.escrow.connect(fx.seller).deliver(m.jobId, rh))
+        .to.emit(fx.escrow, "JobDelivered")
+        .withArgs(m.jobId, rh);
+      return { m, rh };
+    }
+
+    it("only the payee can deliver, and only before the deadline", async () => {
+      const fx = await loadFixture(deployFixture);
+      const m = await openJob(fx);
+      await expect(fx.escrow.connect(fx.stranger).deliver(m.jobId, ethers.id("x"))).to.be.revertedWithCustomError(
+        fx.escrow,
+        "NotPayee",
+      );
+      await time.increaseTo(m.deadline + 1n);
+      await expect(fx.escrow.connect(fx.seller).deliver(m.jobId, ethers.id("x"))).to.be.revertedWithCustomError(
+        fx.escrow,
+        "DeadlinePassed",
+      );
+    });
+
+    it("a delivered job can no longer be refunded or rejected (no free result via timeout)", async () => {
+      const fx = await loadFixture(deployFixture);
+      const { m } = await delivered(fx);
+      await time.increaseTo(m.deadline + 1n);
+      await expect(fx.escrow.refund(m.jobId)).to.be.revertedWithCustomError(fx.escrow, "AlreadyDelivered");
+      await expect(fx.escrow.connect(fx.seller).reject(m.jobId)).to.be.revertedWithCustomError(fx.escrow, "JobNotOpen");
+    });
+
+    it("the seller is paid by default once the dispute window passes", async () => {
+      const fx = await loadFixture(deployFixture);
+      const { m, rh } = await delivered(fx);
+      await expect(fx.escrow.claim(m.jobId)).to.be.revertedWithCustomError(fx.escrow, "DisputeWindowOpen");
+      await time.increase(DISPUTE_WINDOW + 1);
+      await expect(fx.escrow.connect(fx.stranger).claim(m.jobId))
+        .to.emit(fx.escrow, "JobSettled")
+        .withArgs(m.jobId, m.payee, m.token, m.amount, rh);
+      expect(await fx.token.balanceOf(fx.seller.address)).to.equal(USD(1));
+      await expect(fx.escrow.claim(m.jobId)).to.be.revertedWithCustomError(fx.escrow, "NotDelivered");
+    });
+
+    it("the buyer can still settle early, but only for the delivered hash", async () => {
+      const fx = await loadFixture(deployFixture);
+      const { m, rh } = await delivered(fx);
+      const other = ethers.id("not what was delivered");
+      await expect(fx.escrow.settle(m.jobId, other, await signAcceptance(fx, m.jobId, other))).to.be.revertedWithCustomError(
+        fx.escrow,
+        "ResponseMismatch",
+      );
+      await fx.escrow.settle(m.jobId, rh, await signAcceptance(fx, m.jobId, rh));
+      expect(await fx.token.balanceOf(fx.seller.address)).to.equal(USD(1));
+    });
+
+    it("the buyer disputes inside the window (gasless signature) and the arbiter decides", async () => {
+      const fx = await loadFixture(deployFixture);
+      const { m } = await delivered(fx);
+      await expect(fx.escrow.connect(fx.relayer).dispute(m.jobId, await signDispute(fx, m.jobId, fx.seller))).to.be.revertedWithCustomError(
+        fx.escrow,
+        "BadSignature",
+      );
+      await expect(fx.escrow.connect(fx.relayer).dispute(m.jobId, await signDispute(fx, m.jobId)))
+        .to.emit(fx.escrow, "JobDisputed")
+        .withArgs(m.jobId);
+      await time.increase(DISPUTE_WINDOW + 1);
+      await expect(fx.escrow.claim(m.jobId)).to.be.revertedWithCustomError(fx.escrow, "NotDelivered");
+      await expect(fx.escrow.connect(fx.stranger).resolve(m.jobId, false)).to.be.revertedWithCustomError(
+        fx.escrow,
+        "NotArbiter",
+      );
+      const before = await fx.token.balanceOf(fx.principal.address);
+      await expect(fx.escrow.connect(fx.arbiter).resolve(m.jobId, false))
+        .to.emit(fx.escrow, "JobRefunded")
+        .withArgs(m.jobId, m.principal, m.token, m.amount, 2);
+      expect(await fx.token.balanceOf(fx.principal.address)).to.equal(before + USD(1));
+    });
+
+    it("the arbiter can rule for the seller", async () => {
+      const fx = await loadFixture(deployFixture);
+      const { m, rh } = await delivered(fx);
+      await fx.escrow.dispute(m.jobId, await signDispute(fx, m.jobId, fx.principal));
+      await expect(fx.escrow.connect(fx.arbiter).resolve(m.jobId, true))
+        .to.emit(fx.escrow, "JobSettled")
+        .withArgs(m.jobId, m.payee, m.token, m.amount, rh);
+    });
+
+    it("cannot dispute after the window has closed", async () => {
+      const fx = await loadFixture(deployFixture);
+      const { m } = await delivered(fx);
+      await time.increase(DISPUTE_WINDOW + 1);
+      await expect(fx.escrow.dispute(m.jobId, await signDispute(fx, m.jobId))).to.be.revertedWithCustomError(
+        fx.escrow,
+        "DisputeWindowClosed",
       );
     });
   });
