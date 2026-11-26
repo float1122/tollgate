@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tollgate OG source</title>
+<meta name="robots" content="noindex">
+<style>
+  /* Source for og.png (1200x630). Render at exactly 1200x630 and screenshot. */
+  html, body { margin: 0; }
+  body { width: 1200px; height: 630px; background: #14213d; color: #f6f1e7; font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif; overflow: hidden; position: relative; }
+  .road { position: absolute; left: 0; right: 0; bottom: 0; height: 210px; background: #0f1a31; }
+  .lane { position: absolute; left: 0; right: 0; bottom: 100px; height: 6px; background: repeating-linear-gradient(90deg, #f4b41a 0 60px, transparent 60px 110px); opacity: .55; }
+  .top { position: absolute; left: 80px; top: 70px; display: flex; align-items: center; gap: 22px; }
+  .top img { width: 96px; height: 96px; }
+  .name { font-size: 84px; font-weight: 700; letter-spacing: -2px; line-height: 1; }
+  .tag { position: absolute; left: 80px; top: 200px; font-size: 38px; line-height: 1.25; color: #d9d2c3; max-width: 760px; }
+  .tag b { color: #f4b41a; font-weight: 600; }
+  .flow { position: absolute; left: 80px; right: 80px; bottom: 150px; display: flex; align-items: center; gap: 12px; }
+  .agent { background: #f6f1e7; color: #14213d; font-weight: 700; font-size: 24px; padding: 14px 20px; border-radius: 14px; white-space: nowrap; }
+  .steps { display: flex; gap: 8px; flex: 1; }
+  .step { flex: 1; text-align: center; font-size: 19px; font-weight: 600; padding: 12px 6px; border-radius: 10px; background: #1d2b4f; color: #c9d1e4; white-space: nowrap; }
+  .step.hot { background: #f4b41a; color: #2a1d00; }
+  .step.ok { background: #1f8f82; color: #f6f1e7; }
+  .arrow { color: #f4b41a; font-size: 30px; font-weight: 700; }
+  .foot { position: absolute; left: 80px; bottom: 44px; font-size: 22px; color: #9aa6c2; }
+  .foot b { color: #f6f1e7; font-weight: 600; }
+  .gate { position: absolute; right: 80px; top: 92px; width: 300px; height: 230px; overflow: visible; }
+</style>
+</head>
+<body>
+  <div class="road"></div>
+  <div class="lane"></div>
+  <div class="top"><img src="favicon.svg" alt=""><div class="name">Tollgate</div></div>
+  <div class="tag">AI agents pay other agents <b>per API call</b>, in stablecoins, through escrow on HSK Chain.</div>
+  <svg class="gate" viewBox="0 0 300 230" aria-hidden="true">
+    <rect x="30" y="40" width="34" height="190" rx="6" fill="#f6f1e7"/>
+    <g transform="rotate(-24 60 80)">
+      <rect x="56" y="64" width="215" height="32" rx="16" fill="#f4b41a"/>
+      <rect x="100" y="64" width="26" height="32" fill="#14213d"/>
+      <rect x="160" y="64" width="26" height="32" fill="#14213d"/>
+          </g>
+    <circle cx="47" cy="40" r="14" fill="#2bb3a3"/>
+  </svg>
+  <div class="flow">
+    <div class="agent">Buyer agent</div>
+    <span class="arrow">→</span>
+    <div class="steps">
+      <div class="step">402 terms</div>
+      <div class="step">Mandate</div>
+      <div class="step hot">Escrow</div>
+      <div class="step">Proof</div>
+      <div class="step ok">Settled</div>
+    </div>
+    <span class="arrow">→</span>
+    <div class="agent">Seller agent</div>
+  </div>
+  <div class="foot"><b>x402 v2</b> terms · signed Payment Mandate · spend limits · delivery proof · refunds</div>
+</body>
+</html>

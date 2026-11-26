@@ -4,6 +4,7 @@ import http from "http";
 import { AddressInfo } from "net";
 import { expect } from "chai";
 import { ethers } from "hardhat";
+import { NonceManager } from "ethers";
 import { time } from "@nomicfoundation/hardhat-network-helpers";
 import { startSeller, RunningSeller } from "../agents/seller";
 import { summarizerOptions, romanizerOptions } from "../agents/sellers";
@@ -174,6 +175,18 @@ describe("Agents end-to-end (local chain)", function () {
     expect(result.steps[0].status).to.equal("rejected");
     expect(result.steps[0].reason).to.equal("PerCallLimitExceeded");
     expect(await fx.token.balanceOf(fx.sellerC.address)).to.equal(0n);
+  });
+
+  it("a rejected payment does not jam the relayer's nonce for the next call (NonceManager)", async () => {
+    const fx = await setup();
+    const relayer = new NonceManager(fx.relayer);
+    const buyer = fx.makeBuyer(fx.directory, fx.trusted, {
+      adapters: [new OnchainEscrowAdapter(relayer, fx.escrowAddr, `eip155:${fx.chainId}`)],
+    });
+    const rejected = await buyer.run({ text: DEMO_ARTICLE, preferSeller: { summarize: "summarize-pro" } });
+    expect(rejected.steps[0].reason).to.equal("PerCallLimitExceeded");
+    const ok = await buyer.run({ text: "서울 종로" });
+    expect(ok.steps[0].status).to.equal("settled");
   });
 
   it("cancels at once when the seller fails before delivering, and the seller can no longer deliver", async () => {

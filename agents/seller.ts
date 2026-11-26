@@ -142,7 +142,7 @@ export function startSeller(opts: SellerOptions, port = 0, host = "127.0.0.1"): 
     emit(runId, "service-verified", `Escrow ${short(jobId)} verified on-chain (funds locked)`, { data: { jobId } });
 
     if (opts.shouldFail?.()) {
-      emit(runId, "service-failed", `${opts.name} is down; no response, escrow will refund after timeout`, { data: { jobId } });
+      emit(runId, "service-failed", `${opts.name} is down: no delivery proof, no response (buyer can cancel for a refund)`, { data: { jobId } });
       return json(res, 503, { error: "service temporarily unavailable" });
     }
 

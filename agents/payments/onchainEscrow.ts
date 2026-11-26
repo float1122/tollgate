@@ -1,6 +1,6 @@
 // "Direct on-chain escrow" path: a relayer (acting as the gateway) submits the agent-signed mandate
 // to TollEscrow, and later the agent's acceptance. The buyer agent key never needs gas.
-import { Contract, Interface, Signer, isError } from "ethers";
+import { Contract, Interface, NonceManager, Signer, isError } from "ethers";
 import { ESCROW_ABI } from "../lib/abi";
 import { mandateToJson } from "../lib/mandate";
 import type { PaymentRequirements } from "../lib/x402";
@@ -60,54 +60,47 @@ export class OnchainEscrowAdapter implements PaymentAdapter {
 
   async pay(ctx: PaymentContext): Promise<PaymentProof> {
     const m = ctx.mandate;
-    try {
-      const tx = await this.escrow.openJob(m, ctx.mandateSignature);
-      await tx.wait();
-      return {
-        txHash: tx.hash,
-        payload: { jobId: m.jobId, openTx: tx.hash, mandate: JSON.stringify(mandateToJson(m)), signature: ctx.mandateSignature },
-      };
-    } catch (err) {
-      throw this.asRejection(err);
-    }
+    const txHash = await this.send("openJob", [m, ctx.mandateSignature]);
+    return {
+      txHash,
+      payload: { jobId: m.jobId, openTx: txHash, mandate: JSON.stringify(mandateToJson(m)), signature: ctx.mandateSignature },
+    };
   }
 
   async settle(ctx: SettlementContext): Promise<SettlementReceipt> {
-    try {
-      const tx = await this.escrow.settle(ctx.jobId, ctx.responseHash, ctx.acceptanceSignature);
-      await tx.wait();
-      return { txHash: tx.hash, status: "settled" };
-    } catch (err) {
-      throw this.asRejection(err);
-    }
+    return { txHash: await this.send("settle", [ctx.jobId, ctx.responseHash, ctx.acceptanceSignature]), status: "settled" };
   }
 
   async refund(jobId: string): Promise<SettlementReceipt> {
-    try {
-      const tx = await this.escrow.refund(jobId);
-      await tx.wait();
-      return { txHash: tx.hash, status: "settled" };
-    } catch (err) {
-      throw this.asRejection(err);
-    }
+    return { txHash: await this.send("refund", [jobId]), status: "settled" };
   }
 
   async dispute(jobId: string, disputeSignature: string): Promise<SettlementReceipt> {
-    try {
-      const tx = await this.escrow.dispute(jobId, disputeSignature);
-      await tx.wait();
-      return { txHash: tx.hash, status: "disputed" };
-    } catch (err) {
-      throw this.asRejection(err);
-    }
+    return { txHash: await this.send("dispute", [jobId, disputeSignature]), status: "disputed" };
   }
 
   async cancel(jobId: string, cancelSignature: string): Promise<SettlementReceipt> {
+    return { txHash: await this.send("cancel", [jobId, cancelSignature]), status: "settled" };
+  }
+
+  /**
+   * Simulate first so a revert surfaces as a named error without sending anything, then send.
+   * ethers' NonceManager bumps its counter before broadcasting; a failed send would leave a nonce
+   * gap that blocks every later transaction, so the counter is reset on failure.
+   */
+  private async send(method: string, args: unknown[]): Promise<string> {
+    const fn = this.escrow.getFunction(method);
     try {
-      const tx = await this.escrow.cancel(jobId, cancelSignature);
-      await tx.wait();
-      return { txHash: tx.hash, status: "settled" };
+      await fn.staticCall(...args);
     } catch (err) {
+      throw this.asRejection(err);
+    }
+    try {
+      const tx = await fn(...args);
+      await tx.wait();
+      return tx.hash as string;
+    } catch (err) {
+      if (this.relayer instanceof NonceManager) this.relayer.reset();
       throw this.asRejection(err);
     }
   }

@@ -1,0 +1,40 @@
+{
+  "network": "hskTestnet",
+  "chainId": 133,
+  "explorer": "https://testnet-explorer.hskchain.net",
+  "contracts": {
+    "TollEscrow": "0xDabBa119f67218337Cc1A5F0B73F21652849E805",
+    "MockUSD": "0x67Ab0866e7661976ea4c24036A7E466161F68d04",
+    "USDC": "0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6"
+  },
+  "roles": {
+    "principal": "0x1057373DED327bE03a80c6Ba952806A77AD8c3F5",
+    "relayer": "0x1057373DED327bE03a80c6Ba952806A77AD8c3F5",
+    "buyerAgent": "0xbfa025d48DabAD8eEFd78837578EEf86033E1f3C",
+    "sellers": {
+      "summarize": "0x61FD37601D795F525c3651b0D8F11C0846c80E01",
+      "romanize": "0x5334CEe174f1A549f53B9C4e51509ae4f6Bb38ce"
+    }
+  },
+  "policy": {
+    "maxPerCall": "0.5",
+    "dailyLimit": "5"
+  },
+  "scenarios": [
+    {
+      "id": "brief",
+      "title": "Korean travel brief",
+      "description": "Summarize an English article, then romanize the Korean place names. Two paid calls, two settlements."
+    },
+    {
+      "id": "over-limit",
+      "title": "Over the spending limit",
+      "description": "The agent tries a 0.75 tUSD premium seller. The escrow's per-call limit (0.50) rejects the mandate. No funds move."
+    },
+    {
+      "id": "refund",
+      "title": "Seller goes down → refund",
+      "description": "The romanizer verifies the payment but fails before delivering. The buyer signs a Cancel and the escrow refunds in the same transaction; the seller can no longer deliver."
+    }
+  ]
+}

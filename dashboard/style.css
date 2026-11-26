@@ -172,7 +172,7 @@ h2 { font-size: 13px; letter-spacing: .02em; color: var(--ink-2); font-weight: 6
   .footer-info { grid-template-columns: 1fr; }
   .events li { grid-template-columns: 1fr; }
   .events .tx { grid-column: 1; }
-  .topbar__inner { height: auto; padding: 10px 0; }
+  .topbar__inner { height: auto; padding-top: 10px; padding-bottom: 10px; }
   #network-chip { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

@@ -257,13 +257,15 @@ export class BuyerAgent {
       proof = await adapter.pay({ requirements: req, mandate, mandateSignature });
     } catch (err) {
       const reason = err instanceof PaymentRejectedError ? err.reason : (err as Error).message;
-      say("payment-rejected", `Payment rejected: ${reason}`, { data: { reason } });
+      say("payment-rejected", `Payment rejected: ${reason}`, {
+        data: { reason, seller: seller.name, amount: formatUnits6(amount), symbol: req.extra.symbol ?? "" },
+      });
       return { capability, seller: seller.id, status: "rejected", reason, amount: req.amount };
     }
     this.spentThisTask += amount;
     say("escrow-opened", `Escrow locked ${formatUnits6(amount)} ${req.extra.symbol ?? ""} (job ${short(mandate.jobId)})`, {
       txHash: proof.txHash,
-      data: { jobId: mandate.jobId, adapter: adapter.id },
+      data: { jobId: mandate.jobId, adapter: adapter.id, seller: seller.name, amount: formatUnits6(amount), symbol: req.extra.symbol ?? "" },
     });
     const base: StepResult = { capability, seller: seller.id, status: "failed", amount: req.amount, jobId: mandate.jobId, openTx: proof.txHash };
 
@@ -359,13 +361,14 @@ export class BuyerAgent {
       actor: "buyer",
       message: "Delivered response rejected: dispute filed inside the window, funds frozen for the arbiter",
       txHash: receipt.txHash,
+      data: { jobId: base.jobId },
     });
     return { ...base, status: "disputed", disputeTx: receipt.txHash };
   }
 
   private refunded(runId: string, base: StepResult, txHash: string | undefined, message: string): StepResult {
     this.spentThisTask -= BigInt(base.amount ?? 0);
-    this.o.emit({ type: "refunded", runId, actor: "buyer", message, txHash });
+    this.o.emit({ type: "refunded", runId, actor: "buyer", message, txHash, data: { jobId: base.jobId } });
     return { ...base, status: "refunded", refundTx: txHash };
   }
 

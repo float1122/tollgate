@@ -176,6 +176,26 @@ async function main() {
     }
   });
 
+  // public, secret-free snapshot so the dashboard can replay recorded runs without the hub
+  if (d.chainId !== 31337) {
+    fs.writeFileSync(
+      path.join(DASHBOARD_DIR, "deployment.json"),
+      JSON.stringify(
+        {
+          network: d.network,
+          chainId: d.chainId,
+          explorer: d.explorer,
+          contracts: d.contracts,
+          roles: d.roles,
+          policy: d.policy,
+          scenarios: SCENARIOS.map(({ id, title, description }) => ({ id, title, description })),
+        },
+        null,
+        2,
+      ) + "\n",
+    );
+  }
+
   server.listen(PORT, HOST, () => {
     process.stdout.write(`Tollgate hub on http://${HOST}:${PORT}  (network ${d.network}, escrow ${d.contracts.TollEscrow})\n`);
   });
