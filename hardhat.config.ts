@@ -23,8 +23,8 @@ const config: HardhatUserConfig = {
         network: "hskTestnet",
         chainId: 133,
         urls: {
-          apiURL: "https://testnet-explorer.hsk.xyz/api",
-          browserURL: "https://testnet-explorer.hsk.xyz",
+          apiURL: "https://testnet-explorer.hskchain.net/api",
+          browserURL: "https://testnet-explorer.hskchain.net",
         },
       },
     ],

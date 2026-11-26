@@ -6,10 +6,12 @@
   "license": "MIT",
   "scripts": {
     "compile": "hardhat compile",
-    "test": "hardhat test",
+    "test": "hardhat test && tsx --test agents/tests/*.test.ts",
     "deploy:testnet": "hardhat run scripts/deploy.ts --network hskTestnet",
     "typecheck": "tsc --noEmit",
-    "demo": "tsx agents/hub.ts"
+    "demo": "tsx agents/hub.ts",
+    "test:contracts": "hardhat test",
+    "test:agents": "tsx --test agents/tests/*.test.ts"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-chai-matchers": "^2.1.2",
