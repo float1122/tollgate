@@ -39,8 +39,14 @@
   };
 
   // ---------- boot ----------
+  // The hub only runs locally (npm run demo). On static hosting, skip the hub probe so the page
+  // does not log a failed /api request; ?hub=1 forces the probe anywhere.
+  const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+  const tryHub = () => LOOPBACK.has(location.hostname) || new URLSearchParams(location.search).has("hub");
+
   async function boot() {
     try {
+      if (!tryHub()) throw new Error("static hosting");
       const res = await fetch("/api/config", { cache: "no-store" });
       if (!res.ok) throw new Error("no hub");
       state.cfg = await res.json();
