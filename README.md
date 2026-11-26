@@ -229,7 +229,6 @@ scripts/         deploy.ts, verify-escrow.ts, new-wallets.cjs
 dashboard/       live dashboard and static replay (demo-run.json)
 deployments/     hskTestnet.json (+ superseded v1, v2)
 docs/screenshots dashboard screenshots
-RESEARCH.md      hackathon research notes
 ```
 
 ## License
