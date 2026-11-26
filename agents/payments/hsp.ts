@@ -117,6 +117,10 @@ export class HspAdapter implements PaymentAdapter {
     throw new Error("HSP payments have no on-chain dispute; use the merchant refund flow");
   }
 
+  async cancel(_jobId: string, _sig: string): Promise<SettlementReceipt> {
+    throw new Error("HSP payments are final on-chain transfers; refunds go through the merchant flow");
+  }
+
   private requireCaller(): McpToolCaller {
     if (!this.cfg.enabled || !this.cfg.caller) throw new HspNotEnabledError();
     return this.cfg.caller;

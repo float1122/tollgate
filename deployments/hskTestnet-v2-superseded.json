@@ -1,0 +1,37 @@
+{
+  "network": "hskTestnet",
+  "chainId": 133,
+  "rpc": "https://testnet.hsk.xyz",
+  "explorer": "https://testnet-explorer.hskchain.net",
+  "contracts": {
+    "TollEscrow": "0x00B89EA0C55ffC3129b1E59Ef6B7EBB0BFD7fC23",
+    "MockUSD": "0x149e87480a30e2Fb6BE0870e0bD5e74AA8F4fd51",
+    "USDC": "0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6"
+  },
+  "roles": {
+    "principal": "0x1057373DED327bE03a80c6Ba952806A77AD8c3F5",
+    "relayer": "0x1057373DED327bE03a80c6Ba952806A77AD8c3F5",
+    "buyerAgent": "0xbfa025d48DabAD8eEFd78837578EEf86033E1f3C",
+    "sellers": {
+      "summarize": "0x61FD37601D795F525c3651b0D8F11C0846c80E01",
+      "romanize": "0x5334CEe174f1A549f53B9C4e51509ae4f6Bb38ce"
+    }
+  },
+  "policy": {
+    "maxPerCall": "0.5",
+    "dailyLimit": "5"
+  },
+  "arbiter": "0x1057373DED327bE03a80c6Ba952806A77AD8c3F5",
+  "disputeWindowSeconds": 600,
+  "txs": {
+    "deployMockUSD": "0x612e2d8e302893896be0d956c0122ee962469952ad04838f8f0326ec33a3398c",
+    "deployTollEscrow": "0x5112f3144bb29f1d9423b118f3f0ac3a84bb4dbc5938975127dbebfa5549ba2c",
+    "mintPrincipal": "0xd08310272d4823150d0f3626d1889f4f968305a4b1e5f8e11c86fe07fd76aa10",
+    "approveEscrow": "0x2418757c71b6ed26c23938a0186b32ff57859141cdd7a7485c3948b804fd27ad",
+    "setPolicyTUSD": "0xb33a75c09f6d6b253e813575fa3ef5f319712343a34c8b6a531b202aadbfeb45",
+    "gas_summarize": "0x4b68cb786cd850ec4e171138449f303784dc5454554cf2b7bca6a1236569566f",
+    "gas_romanize": "0x532fdfc1ae0aed0ac8aa35a6f23b0fff348ab6ec891c6f31562851512a77d31f",
+    "setPolicyUSDC": "0x0ad4715663d36386f6d08a8ede067b4de1f0a3c9506c53cfc1883ee29599ae74"
+  },
+  "deployedAt": "2026-11-26T20:27:37.169Z"
+}

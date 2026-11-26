@@ -34,7 +34,8 @@ contract TollEscrow is EIP712, ReentrancyGuard {
     enum RefundReason {
         Timeout,
         Rejected,
-        Arbitrated
+        Arbitrated,
+        Cancelled
     }
 
     struct Mandate {
@@ -73,6 +74,7 @@ contract TollEscrow is EIP712, ReentrancyGuard {
     );
     bytes32 public constant ACCEPTANCE_TYPEHASH = keccak256("Acceptance(bytes32 jobId,bytes32 responseHash)");
     bytes32 public constant DISPUTE_TYPEHASH = keccak256("Dispute(bytes32 jobId)");
+    bytes32 public constant CANCEL_TYPEHASH = keccak256("Cancel(bytes32 jobId)");
     uint64 public constant MAX_JOB_DURATION = 7 days;
 
     address public immutable arbiter;
@@ -220,6 +222,17 @@ contract TollEscrow is EIP712, ReentrancyGuard {
         if (job.status != Status.Disputed) revert JobNotOpen();
         if (payPayee) _pay(jobId, job);
         else _refund(jobId, job, RefundReason.Arbitrated);
+    }
+
+    /// @notice Agent or principal cancels an undelivered job (e.g. the seller errored): immediate refund,
+    ///         and the payee can no longer deliver. Safe for the payee: it only reveals after `deliver`.
+    function cancel(bytes32 jobId, bytes calldata cancelSig) external nonReentrant {
+        Job storage job = jobs[jobId];
+        if (job.status == Status.Delivered || job.status == Status.Disputed) revert AlreadyDelivered();
+        if (job.status != Status.Open) revert JobNotOpen();
+        address signer = ECDSA.recover(_hashTypedDataV4(keccak256(abi.encode(CANCEL_TYPEHASH, jobId))), cancelSig);
+        if (signer != job.agent && signer != job.principal) revert BadSignature();
+        _refund(jobId, job, RefundReason.Cancelled);
     }
 
     /// @notice The payee declines the job; funds return to the principal right away.

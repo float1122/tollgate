@@ -4,8 +4,8 @@
   "rpc": "https://testnet.hsk.xyz",
   "explorer": "https://testnet-explorer.hskchain.net",
   "contracts": {
-    "TollEscrow": "0x00B89EA0C55ffC3129b1E59Ef6B7EBB0BFD7fC23",
-    "MockUSD": "0x149e87480a30e2Fb6BE0870e0bD5e74AA8F4fd51",
+    "TollEscrow": "0xDabBa119f67218337Cc1A5F0B73F21652849E805",
+    "MockUSD": "0x67Ab0866e7661976ea4c24036A7E466161F68d04",
     "USDC": "0x8FE3cB719Ee4410E236Cd6b72ab1fCDC06eF53c6"
   },
   "roles": {
@@ -24,14 +24,12 @@
   "arbiter": "0x1057373DED327bE03a80c6Ba952806A77AD8c3F5",
   "disputeWindowSeconds": 600,
   "txs": {
-    "deployMockUSD": "0x612e2d8e302893896be0d956c0122ee962469952ad04838f8f0326ec33a3398c",
-    "deployTollEscrow": "0x5112f3144bb29f1d9423b118f3f0ac3a84bb4dbc5938975127dbebfa5549ba2c",
-    "mintPrincipal": "0xd08310272d4823150d0f3626d1889f4f968305a4b1e5f8e11c86fe07fd76aa10",
-    "approveEscrow": "0x2418757c71b6ed26c23938a0186b32ff57859141cdd7a7485c3948b804fd27ad",
-    "setPolicyTUSD": "0xb33a75c09f6d6b253e813575fa3ef5f319712343a34c8b6a531b202aadbfeb45",
-    "gas_summarize": "0x4b68cb786cd850ec4e171138449f303784dc5454554cf2b7bca6a1236569566f",
-    "gas_romanize": "0x532fdfc1ae0aed0ac8aa35a6f23b0fff348ab6ec891c6f31562851512a77d31f",
-    "setPolicyUSDC": "0x0ad4715663d36386f6d08a8ede067b4de1f0a3c9506c53cfc1883ee29599ae74"
+    "deployMockUSD": "0x1bbcedc56883bc0460c0028d4de57b3caf8e0804243e905b5e3f4ef77d2dafc9",
+    "deployTollEscrow": "0xcff41f97eb2ea25d246a19897685c3ce80b37ddd49d97884e51720c42061e749",
+    "mintPrincipal": "0xdef369e5f48787c38ffadd22e0e39fca769288a1a4d904b886dcd7f7baa6f5f8",
+    "approveEscrow": "0xd490e70dd1ad9b1b50a9b5f7a21e71ec0c40838c28696bc452fb686e5a8fef06",
+    "setPolicyTUSD": "0xca396f748588f816ac96fe5fc46342ac984781533f5eebdc60afec805cc695b3",
+    "setPolicyUSDC": "0xe7b34e1337c903c7f46e8d5d82164c5c831080bace11958e8a0785c86d9fcf65"
   },
-  "deployedAt": "2026-11-26T20:27:37.169Z"
+  "deployedAt": "2026-11-26T20:34:33.585Z"
 }

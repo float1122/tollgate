@@ -7,6 +7,7 @@ export const ESCROW_ABI = [
   "function deliver(bytes32 jobId, bytes32 responseHash)",
   "function claim(bytes32 jobId)",
   "function dispute(bytes32 jobId, bytes disputeSig)",
+  "function cancel(bytes32 jobId, bytes cancelSig)",
   "function resolve(bytes32 jobId, bool payPayee)",
   "function disputeWindow() view returns (uint64)",
   "function arbiter() view returns (address)",

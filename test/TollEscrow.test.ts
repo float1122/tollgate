@@ -33,6 +33,7 @@ const MANDATE_TYPES = {
   ],
 };
 const DISPUTE_TYPES = { Dispute: [{ name: "jobId", type: "bytes32" }] };
+const CANCEL_TYPES = { Cancel: [{ name: "jobId", type: "bytes32" }] };
 const ACCEPTANCE_TYPES = {
   Acceptance: [
     { name: "jobId", type: "bytes32" },
@@ -83,6 +84,10 @@ async function signAcceptance(fx: Fx, jobId: string, responseHash: string, signe
 
 async function signDispute(fx: Fx, jobId: string, signer: HardhatEthersSigner = fx.agent) {
   return signer.signTypedData(fx.domain, DISPUTE_TYPES, { jobId });
+}
+
+async function signCancel(fx: Fx, jobId: string, signer: HardhatEthersSigner = fx.agent) {
+  return signer.signTypedData(fx.domain, CANCEL_TYPES, { jobId });
 }
 
 async function openJob(fx: Fx, overrides: Partial<Mandate> = {}) {
@@ -404,6 +409,40 @@ describe("TollEscrow", () => {
       await expect(fx.escrow.dispute(m.jobId, await signDispute(fx, m.jobId))).to.be.revertedWithCustomError(
         fx.escrow,
         "DisputeWindowClosed",
+      );
+    });
+  });
+  describe("buyer cancel (seller failed before delivering)", () => {
+    it("refunds at once on a signed cancel and blocks any later delivery", async () => {
+      const fx = await loadFixture(deployFixture);
+      const before = await fx.token.balanceOf(fx.principal.address);
+      const m = await openJob(fx);
+      await expect(fx.escrow.connect(fx.relayer).cancel(m.jobId, await signCancel(fx, m.jobId)))
+        .to.emit(fx.escrow, "JobRefunded")
+        .withArgs(m.jobId, m.principal, m.token, m.amount, 3);
+      expect(await fx.token.balanceOf(fx.principal.address)).to.equal(before);
+      await expect(fx.escrow.connect(fx.seller).deliver(m.jobId, ethers.id("late"))).to.be.revertedWithCustomError(
+        fx.escrow,
+        "JobNotOpen",
+      );
+    });
+
+    it("rejects a cancel signed by someone else", async () => {
+      const fx = await loadFixture(deployFixture);
+      const m = await openJob(fx);
+      await expect(fx.escrow.cancel(m.jobId, await signCancel(fx, m.jobId, fx.seller))).to.be.revertedWithCustomError(
+        fx.escrow,
+        "BadSignature",
+      );
+    });
+
+    it("cannot cancel once the seller has delivered (dispute instead)", async () => {
+      const fx = await loadFixture(deployFixture);
+      const m = await openJob(fx);
+      await fx.escrow.connect(fx.seller).deliver(m.jobId, ethers.id("r"));
+      await expect(fx.escrow.cancel(m.jobId, await signCancel(fx, m.jobId))).to.be.revertedWithCustomError(
+        fx.escrow,
+        "AlreadyDelivered",
       );
     });
   });

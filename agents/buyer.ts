@@ -9,6 +9,7 @@ import {
   requestHash,
   responseHash,
   signAcceptance,
+  signCancel,
   signDispute,
   signMandate,
   tollgateDomain,
@@ -86,6 +87,8 @@ export interface BuyerOptions {
   jobTimeoutSeconds: number;
   emit: Emit;
   sleep?: (ms: number) => Promise<void>;
+  /** default true: cancel an undelivered job at once when the seller fails; false = watchdog only */
+  cancelOnFailure?: boolean;
 }
 
 interface PlannedStep {
@@ -306,43 +309,69 @@ export class BuyerAgent {
     return null;
   }
 
-  /** No usable answer: dispute if the seller already committed a delivery, else refund after the deadline. */
+  /**
+   * No usable answer. Never leaves the seller a window to slip in a delivery unnoticed:
+   *  - job Delivered            -> dispute right away (inside the dispute window)
+   *  - job Open                 -> signed cancel: instant refund, later deliveries are blocked
+   *  - cancel unavailable/fails -> watchdog: poll until the deadline, switch to dispute if a
+   *                                delivery shows up, and also if refund reverts with AlreadyDelivered
+   */
   private async recover(runId: string, adapter: PaymentAdapter, base: StepResult, deadline: bigint): Promise<StepResult> {
-    const escrow = new Contract(this.o.escrow, ESCROW_ABI, this.o.provider);
-    const job = await escrow.jobs(base.jobId!);
-    if (Number(job.status) === JobStatus.Delivered) {
-      const domain = tollgateDomain(this.o.chainId, this.o.escrow);
-      const sig = await signDispute(this.o.agent, domain, base.jobId!);
-      const receipt = await adapter.dispute(base.jobId!, sig);
-      this.o.emit({
-        type: "disputed",
-        runId,
-        actor: "buyer",
-        message: "Delivered response rejected: dispute filed inside the window, funds frozen for the arbiter",
-        txHash: receipt.txHash,
-      });
-      return { ...base, status: "disputed", disputeTx: receipt.txHash };
+    const jobId = base.jobId!;
+    if ((await this.jobStatus(jobId)) === JobStatus.Delivered) return this.dispute(runId, adapter, base);
+    if (this.o.cancelOnFailure !== false) {
+      try {
+        const sig = await signCancel(this.o.agent, tollgateDomain(this.o.chainId, this.o.escrow), jobId);
+        const receipt = await adapter.cancel(jobId, sig);
+        return this.refunded(runId, base, receipt.txHash, "Cancelled the undelivered job: refund in the same tx");
+      } catch (err) {
+        if (err instanceof PaymentRejectedError && err.reason === "AlreadyDelivered") return this.dispute(runId, adapter, base);
+        this.o.emit({ type: "refund-wait", runId, actor: "buyer", message: `Cancel failed (${(err as Error).message}); watching until the deadline` });
+      }
     }
-    return this.refundAfterDeadline(runId, adapter, base, deadline);
+    return this.watchUntilDeadline(runId, adapter, base, deadline);
   }
 
-  private async refundAfterDeadline(runId: string, adapter: PaymentAdapter, base: StepResult, deadline: bigint): Promise<StepResult> {
-    this.o.emit({ type: "refund-wait", runId, actor: "buyer", message: `Refund unlocks at the deadline (${deadline})` });
+  private async watchUntilDeadline(runId: string, adapter: PaymentAdapter, base: StepResult, deadline: bigint): Promise<StepResult> {
+    const jobId = base.jobId!;
+    this.o.emit({ type: "refund-wait", runId, actor: "buyer", message: `Watching the job; refund unlocks after the deadline (${deadline})` });
     for (;;) {
+      if ((await this.jobStatus(jobId)) === JobStatus.Delivered) return this.dispute(runId, adapter, base);
       const now = BigInt((await this.o.provider.getBlock("latest"))!.timestamp);
       if (now > deadline) break;
       await this.sleep(REFUND_POLL_MS);
     }
-    const receipt = await adapter.refund(base.jobId!);
-    this.spentThisTask -= BigInt(base.amount ?? 0);
+    try {
+      const receipt = await adapter.refund(jobId);
+      return this.refunded(runId, base, receipt.txHash, `Refunded ${formatUnits6(BigInt(base.amount ?? 0))} to the principal`);
+    } catch (err) {
+      if (err instanceof PaymentRejectedError && err.reason === "AlreadyDelivered") return this.dispute(runId, adapter, base);
+      throw err;
+    }
+  }
+
+  private async dispute(runId: string, adapter: PaymentAdapter, base: StepResult): Promise<StepResult> {
+    const sig = await signDispute(this.o.agent, tollgateDomain(this.o.chainId, this.o.escrow), base.jobId!);
+    const receipt = await adapter.dispute(base.jobId!, sig);
     this.o.emit({
-      type: "refunded",
+      type: "disputed",
       runId,
       actor: "buyer",
-      message: `Refunded ${formatUnits6(BigInt(base.amount ?? 0))} to the principal`,
+      message: "Delivered response rejected: dispute filed inside the window, funds frozen for the arbiter",
       txHash: receipt.txHash,
     });
-    return { ...base, status: "refunded", refundTx: receipt.txHash };
+    return { ...base, status: "disputed", disputeTx: receipt.txHash };
+  }
+
+  private refunded(runId: string, base: StepResult, txHash: string | undefined, message: string): StepResult {
+    this.spentThisTask -= BigInt(base.amount ?? 0);
+    this.o.emit({ type: "refunded", runId, actor: "buyer", message, txHash });
+    return { ...base, status: "refunded", refundTx: txHash };
+  }
+
+  private async jobStatus(jobId: string): Promise<number> {
+    const escrow = new Contract(this.o.escrow, ESCROW_ABI, this.o.provider);
+    return Number((await escrow.jobs(jobId)).status);
   }
 
   private readTerms(header: string | null, bodyText: string): PaymentRequired {

@@ -37,6 +37,8 @@ export interface PaymentAdapter {
   refund(jobId: string): Promise<SettlementReceipt>;
   /** Contest a delivered response (agent-signed, relayer-submitted). */
   dispute(jobId: string, disputeSignature: string): Promise<SettlementReceipt>;
+  /** Cancel an undelivered job right away (agent-signed, relayer-submitted). */
+  cancel(jobId: string, cancelSignature: string): Promise<SettlementReceipt>;
 }
 
 export class PaymentRejectedError extends Error {

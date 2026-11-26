@@ -7,7 +7,7 @@ import { ethers } from "hardhat";
 import { time } from "@nomicfoundation/hardhat-network-helpers";
 import { startSeller, RunningSeller } from "../agents/seller";
 import { summarizerOptions, romanizerOptions } from "../agents/sellers";
-import { BuyerAgent, plan } from "../agents/buyer";
+import { BuyerAgent, BuyerOptions, plan } from "../agents/buyer";
 import { OnchainEscrowAdapter } from "../agents/payments/onchainEscrow";
 import { HspAdapter } from "../agents/payments/hsp";
 import { FlowBus, FlowEvent } from "../agents/lib/events";
@@ -99,7 +99,7 @@ describe("Agents end-to-end (local chain)", function () {
     });
     running.push(sum, rom, pro);
 
-    const makeBuyer = (directory: string[], trustedPayees: Record<string, string>) =>
+    const makeBuyer = (directory: string[], trustedPayees: Record<string, string>, overrides: Partial<BuyerOptions> = {}) =>
       new BuyerAgent({
         agent,
         principal: principal.address,
@@ -116,10 +116,12 @@ describe("Agents end-to-end (local chain)", function () {
         sleep: async () => {
           await time.increase(30);
         },
+        ...overrides,
       });
     const trusted = { summarize: sellerA.address, romanize: sellerB.address, "summarize-pro": sellerC.address };
     const buyer = makeBuyer([sum.descriptorUrl, rom.descriptorUrl, pro.descriptorUrl], trusted);
-    return { principal, agent, relayer, sellerA, sellerB, sellerC, arbiter, stranger, token, escrow, buyer, makeBuyer, trusted, events, tokenAddr, escrowAddr, chainId, sum };
+    const directory = [sum.descriptorUrl, rom.descriptorUrl, pro.descriptorUrl];
+    return { directory, principal, agent, relayer, sellerA, sellerB, sellerC, arbiter, stranger, token, escrow, buyer, makeBuyer, trusted, events, tokenAddr, escrowAddr, chainId, sum };
   }
 
   afterEach(async () => {
@@ -174,15 +176,52 @@ describe("Agents end-to-end (local chain)", function () {
     expect(await fx.token.balanceOf(fx.sellerC.address)).to.equal(0n);
   });
 
-  it("refunds the principal when the seller fails before delivering", async () => {
+  it("cancels at once when the seller fails before delivering, and the seller can no longer deliver", async () => {
     const fx = await setup();
     failNext = true;
     const before = await fx.token.balanceOf(fx.principal.address);
     const result = await fx.buyer.run({ text: "경복궁 근처 한강 공원" });
-    expect(result.steps[0].status).to.equal("refunded");
-    expect(result.steps[0].refundTx).to.match(/^0x/);
+    const step = result.steps[0];
+    expect(step.status).to.equal("refunded");
+    expect(step.refundTx).to.match(/^0x/);
     expect(await fx.token.balanceOf(fx.principal.address)).to.equal(before);
     expect(await fx.token.balanceOf(fx.sellerB.address)).to.equal(0n);
+    await expect(fx.escrow.connect(fx.sellerB).deliver(step.jobId!, ethers.id("late"))).to.be.revertedWithCustomError(
+      fx.escrow,
+      "JobNotOpen",
+    );
+  });
+
+  it("watchdog: a delivery slipped in while waiting for the deadline triggers a dispute, not a lost refund", async () => {
+    const fx = await setup();
+    failNext = true;
+    let slipped = false;
+    const buyer = fx.makeBuyer(fx.directory, fx.trusted, {
+      cancelOnFailure: false,
+      sleep: async () => {
+        if (!slipped) {
+          slipped = true;
+          const opened = fx.events.find((e) => e.type === "escrow-opened");
+          await fx.escrow.connect(fx.sellerB).deliver(String(opened!.data!.jobId), ethers.id("withheld result"));
+        }
+        await time.increase(30);
+      },
+    });
+    const result = await buyer.run({ text: "경복궁 근처 한강 공원" });
+    expect(slipped).to.equal(true);
+    expect(result.steps[0].status).to.equal("disputed");
+    expect((await fx.escrow.jobs(result.steps[0].jobId!)).status).to.equal(5n);
+    expect(await fx.token.balanceOf(fx.sellerB.address)).to.equal(0n);
+  });
+
+  it("watchdog: refunds after the deadline when nothing was delivered", async () => {
+    const fx = await setup();
+    failNext = true;
+    const before = await fx.token.balanceOf(fx.principal.address);
+    const buyer = fx.makeBuyer(fx.directory, fx.trusted, { cancelOnFailure: false });
+    const result = await buyer.run({ text: "경복궁 근처 한강 공원" });
+    expect(result.steps[0].status).to.equal("refunded");
+    expect(await fx.token.balanceOf(fx.principal.address)).to.equal(before);
   });
 
   it("disputes (cannot just refund) when a delivered response fails the buyer's checks", async () => {

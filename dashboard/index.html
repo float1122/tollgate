@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tollgate · Pay-per-call escrow for AI agents</title>
+  <meta name="description" content="AI agents pay other agents per API call in stablecoins on HSK Chain: x402 terms, signed Payment Mandate, on-chain escrow, delivery proof and settlement.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Tollgate · Pay-per-call escrow for AI agents on HSK Chain">
+  <meta property="og:description" content="x402 terms → signed Payment Mandate → escrow lock → delivery proof → settlement. Agents pay agents, with spending limits and refunds.">
+  <meta property="og:image" content="og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Tollgate · Pay-per-call escrow for AI agents">
+  <meta name="twitter:description" content="Agents pay agents per call in stablecoins on HSK Chain, with spending limits, delivery proof and refunds.">
+  <meta name="twitter:image" content="og.png">
+  <meta name="theme-color" content="#14213d">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar__inner">
+      <a class="brand" href="./">
+        <img src="favicon.svg" alt="" width="32" height="32">
+        <span class="brand__name">Tollgate</span>
+      </a>
+      <div class="topbar__meta">
+        <span class="chip" id="network-chip">HSK Chain testnet · 133</span>
+        <span class="chip chip--mode" id="mode-chip" data-mode="loading">Connecting…</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="intro">
+      <div class="intro__text">
+        <h1>Agents paying agents, one API call at a time.</h1>
+        <p>A buyer agent gets <code>402 Payment Required</code> from a seller agent, signs a Payment Mandate inside the
+          spending limit its owner set, and the stablecoin is locked in escrow on HSK Chain. The seller commits a proof of
+          its answer on-chain before revealing it. The buyer accepts and the escrow pays out. If the seller never answers,
+          the money goes back.</p>
+      </div>
+      <div class="scenarios" id="scenarios" aria-label="Demo scenarios"></div>
+    </section>
+
+    <section class="pipeline" aria-label="Payment stages">
+      <ol id="stages">
+        <li data-stage="payment-required"><span>402 terms</span></li>
+        <li data-stage="mandate-signed"><span>Mandate signed</span></li>
+        <li data-stage="escrow-opened"><span>Escrow locked</span></li>
+        <li data-stage="delivered"><span>Delivery proof</span></li>
+        <li data-stage="service-response"><span>Response checked</span></li>
+        <li data-stage="settled"><span>Settled</span></li>
+      </ol>
+    </section>
+
+    <div class="grid">
+      <section class="panel panel--agents" aria-labelledby="agents-h">
+        <h2 id="agents-h">Agents &amp; balances</h2>
+        <div class="party">
+          <div class="party__head"><span class="dot dot--principal"></span>Principal <small>owner of the funds</small></div>
+          <div class="party__row"><span>Balance</span><b id="bal-principal">–</b></div>
+          <div class="party__row"><span>Policy</span><b id="policy">0.50 / call · 5.00 / day</b></div>
+          <div class="meter" aria-hidden="true"><div class="meter__fill" id="spent-meter"></div></div>
+          <div class="party__row party__row--muted"><span>Spent today</span><b id="spent-today">–</b></div>
+        </div>
+        <div class="party">
+          <div class="party__head"><span class="dot dot--buyer"></span>Buyer agent <small>signs, never pays gas</small></div>
+          <div class="party__row"><span>Key</span><a class="hash" id="addr-buyer" target="_blank" rel="noopener">–</a></div>
+        </div>
+        <div class="party">
+          <div class="party__head"><span class="dot dot--escrow"></span>TollEscrow <small>holds funds per call</small></div>
+          <div class="party__row"><span>Locked now</span><b id="bal-escrow">–</b></div>
+          <div class="party__row"><span>Contract</span><a class="hash" id="addr-escrow" target="_blank" rel="noopener">–</a></div>
+        </div>
+        <div class="party">
+          <div class="party__head"><span class="dot dot--seller"></span>Seller agents</div>
+          <div class="party__row"><span>Brief · summarize · 0.05</span><b id="bal-summarize">–</b></div>
+          <div class="party__row"><span>Hangul · romanize · 0.02</span><b id="bal-romanize">–</b></div>
+          <div class="party__row party__row--muted"><span>Brief Pro · 0.75 (over limit)</span><b>–</b></div>
+        </div>
+      </section>
+
+      <section class="panel panel--flow" aria-labelledby="flow-h">
+        <div class="panel__title">
+          <h2 id="flow-h">Live flow</h2>
+          <span class="hint" id="flow-hint">Pick a scenario to start</span>
+        </div>
+        <ol class="events" id="events" aria-live="polite"></ol>
+      </section>
+
+      <section class="panel panel--ledger" aria-labelledby="ledger-h">
+        <h2 id="ledger-h">Settlement ledger</h2>
+        <ul class="jobs" id="jobs"><li class="empty">No calls yet.</li></ul>
+        <div class="result" id="result" hidden>
+          <h3>Result the buyer paid for</h3>
+          <p id="result-text"></p>
+        </div>
+      </section>
+    </div>
+
+    <section class="footer-info">
+      <div>
+        <h2>Contracts on HSK Chain testnet</h2>
+        <ul class="links" id="contracts"></ul>
+      </div>
+      <div>
+        <h2>HSP Gateway path</h2>
+        <p id="hsp-status">The HSP adapter is wired behind the same payment interface. It stays off until the QA MCP
+          allow-list is granted; sellers already advertise the HSP <code>exact</code> option next to the escrow option.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <span>Tollgate · HSK Chain Horizon Hackathon (Agent Payments &amp; A2A Settlement)</span>
+    <span>tUSD is a test-only token on testnet. No real funds.</span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

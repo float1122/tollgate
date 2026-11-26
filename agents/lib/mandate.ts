@@ -42,6 +42,12 @@ export function signDispute(signer: Signer, domain: TypedDataDomain, jobId: stri
   return signer.signTypedData(domain, DISPUTE_TYPES, { jobId });
 }
 
+export const CANCEL_TYPES = { Cancel: [{ name: "jobId", type: "bytes32" }] };
+
+export function signCancel(signer: Signer, domain: TypedDataDomain, jobId: string) {
+  return signer.signTypedData(domain, CANCEL_TYPES, { jobId });
+}
+
 export function tollgateDomain(chainId: bigint, escrow: string): TypedDataDomain {
   return { name: "Tollgate", version: "1", chainId, verifyingContract: escrow };
 }

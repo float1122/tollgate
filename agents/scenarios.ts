@@ -35,7 +35,7 @@ export const SCENARIOS: Scenario[] = [
   {
     id: "refund",
     title: "Seller goes down → refund",
-    description: "The romanizer takes the call but never answers. After the 20 s deadline the escrow refunds the principal.",
+    description: "The romanizer verifies the payment but fails before delivering. The buyer signs a Cancel and the escrow refunds in the same transaction; the seller can no longer deliver.",
     task: { text: "경복궁 근처 한강 공원" },
     jobTimeoutSeconds: 20,
     failRomanizer: true,

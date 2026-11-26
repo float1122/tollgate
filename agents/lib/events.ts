@@ -15,6 +15,7 @@ export type FlowEventType =
   | "delivered"
   | "terms-rejected"
   | "disputed"
+  | "cancelled"
   | "service-response"
   | "service-failed"
   | "acceptance-signed"

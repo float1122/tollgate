@@ -102,6 +102,16 @@ export class OnchainEscrowAdapter implements PaymentAdapter {
     }
   }
 
+  async cancel(jobId: string, cancelSignature: string): Promise<SettlementReceipt> {
+    try {
+      const tx = await this.escrow.cancel(jobId, cancelSignature);
+      await tx.wait();
+      return { txHash: tx.hash, status: "settled" };
+    } catch (err) {
+      throw this.asRejection(err);
+    }
+  }
+
   private asRejection(err: unknown): Error {
     const name = decodeRevert(err);
     if (name) return new PaymentRejectedError(name, `TollEscrow rejected the call: ${name}`);
