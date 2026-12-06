@@ -113,6 +113,7 @@ contract TollEscrow is EIP712, ReentrancyGuard {
     error MandateExpired();
     error BadDeadline();
     error ZeroAmount();
+    error DepositAmountMismatch();
     error JobExists();
     error JobNotOpen();
     error DeadlinePassed();
@@ -147,12 +148,20 @@ contract TollEscrow is EIP712, ReentrancyGuard {
         uint64 day = _today();
         _spend(m.principal, m.agent, m.token, m.amount, day);
 
+        IERC20 token = IERC20(m.token);
+        uint256 balanceBefore = token.balanceOf(address(this));
+        token.safeTransferFrom(m.principal, address(this), m.amount);
+        uint256 balanceAfter = token.balanceOf(address(this));
+        if (balanceAfter < balanceBefore) revert DepositAmountMismatch();
+        uint256 received = balanceAfter - balanceBefore;
+        if (received != m.amount) revert DepositAmountMismatch();
+
         jobs[m.jobId] = Job({
             principal: m.principal,
             agent: m.agent,
             payee: m.payee,
             token: m.token,
-            amount: m.amount,
+            amount: received,
             requestHash: m.requestHash,
             responseHash: bytes32(0),
             deadline: m.deadline,
@@ -161,8 +170,7 @@ contract TollEscrow is EIP712, ReentrancyGuard {
             status: Status.Open
         });
 
-        IERC20(m.token).safeTransferFrom(m.principal, address(this), m.amount);
-        emit JobOpened(m.jobId, m.principal, m.agent, m.payee, m.token, m.amount, m.requestHash, m.deadline);
+        emit JobOpened(m.jobId, m.principal, m.agent, m.payee, m.token, received, m.requestHash, m.deadline);
     }
 
     /// @notice Payee commits the hash of its response on-chain before revealing the response.

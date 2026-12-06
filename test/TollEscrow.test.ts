@@ -132,6 +132,26 @@ describe("TollEscrow", () => {
     });
   });
 
+  it("rejects a fee-on-transfer deposit even when the escrow already holds the token", async () => {
+    const fx = await loadFixture(deployFixture);
+    const token = await ethers.deployContract("MockFeeOnTransferUSD");
+    const m = await makeMandate(fx, { token: await token.getAddress() });
+    const escrowAddress = await fx.escrow.getAddress();
+    const priorBalance = USD(1);
+    await token.mint(fx.principal.address, m.amount);
+    await token.mint(escrowAddress, priorBalance);
+    await token.connect(fx.principal).approve(escrowAddress, m.amount);
+    await fx.escrow.connect(fx.principal).setPolicy(fx.agent.address, m.token, m.amount, m.amount);
+
+    await expect(fx.escrow.connect(fx.relayer).openJob(m, await signMandate(fx, m)))
+      .to.be.revertedWithCustomError(fx.escrow, "DepositAmountMismatch");
+    expect((await fx.escrow.jobs(m.jobId)).status).to.equal(0n); // None
+    expect(await fx.escrow.spentToday(fx.principal.address, fx.agent.address, m.token)).to.equal(0n);
+    expect(await token.balanceOf(escrowAddress)).to.equal(priorBalance);
+    expect(await token.balanceOf(fx.principal.address)).to.equal(m.amount);
+    expect(await token.allowance(fx.principal.address, escrowAddress)).to.equal(m.amount);
+  });
+
   describe("refunds", () => {
     it("refunds the principal after the deadline when nothing was settled", async () => {
       const fx = await loadFixture(deployFixture);
