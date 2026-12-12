@@ -269,12 +269,42 @@ export class BuyerAgent {
     });
     const base: StepResult = { capability, seller: seller.id, status: "failed", amount: req.amount, jobId: mandate.jobId, openTx: proof.txHash };
 
+    // Funds are locked from here on: any failure (network error, missing/malformed PAYMENT-RESPONSE,
+    // a settle revert such as ResponseMismatch) must go through recover(), never escape run() and leave a
+    // Delivered job for the seller to claim once the dispute window closes.
+    let settled: StepResult | null;
+    try {
+      settled = await this.receiveAndSettle(say, seller, capability, body, runId, terms, req, proof, mandate.jobId, domain, amount, base, adapter);
+    } catch (err) {
+      say("service-failed", `Paid call failed after payment (${(err as Error).message}); recovering`);
+      if ((await this.jobStatus(mandate.jobId)) === JobStatus.Settled) return { ...base, status: "settled" };
+      settled = null;
+    }
+    return settled ?? this.recover(runId, adapter, base, mandate.deadline);
+  }
+
+  /** Steps 6-7: paid retry, check the response, accept exactly those bytes. Returns null when not acceptable. */
+  private async receiveAndSettle(
+    say: (type: FlowEventType, message: string, extra?: { txHash?: string; data?: Record<string, unknown> }) => void,
+    seller: ServiceDescriptor,
+    capability: string,
+    body: Record<string, unknown>,
+    runId: string,
+    terms: PaymentRequired,
+    req: PaymentRequirements,
+    proof: Awaited<ReturnType<PaymentAdapter["pay"]>>,
+    jobId: string,
+    domain: ReturnType<typeof tollgateDomain>,
+    amount: bigint,
+    base: StepResult,
+    adapter: PaymentAdapter,
+  ): Promise<StepResult | null> {
     // 6. paid retry
     const payload: PaymentPayload = { x402Version: X402_VERSION, resource: terms.resource, accepted: req, payload: proof.payload };
     const paid = await this.post(seller.resource, body, runId, encodeHeader(payload));
     if (paid.status !== 200) {
       say("service-failed", `Seller answered HTTP ${paid.status}`);
-      return this.recover(runId, adapter, base, mandate.deadline);
+      return null;
     }
 
     // 7. check what we got, then accept exactly those bytes
@@ -286,18 +316,18 @@ export class BuyerAgent {
     } catch {
       output = {};
     }
-    if (sellerSays.extra.responseHash !== rhResp || !acceptable(capability, output)) {
+    if (sellerSays?.extra?.responseHash !== rhResp || !acceptable(capability, output)) {
       say("service-failed", "Response failed the buyer's checks; not accepting");
-      return this.recover(runId, adapter, base, mandate.deadline);
+      return null;
     }
     say("service-response", `${seller.name} answered`, { data: { output, responseHash: rhResp } });
 
-    const acceptanceSignature = await signAcceptance(this.o.agent, domain, mandate.jobId, rhResp);
+    const acceptanceSignature = await signAcceptance(this.o.agent, domain, jobId, rhResp);
     say("acceptance-signed", `Acceptance signed over response hash ${short(rhResp)}`);
-    const receipt = await adapter.settle({ jobId: mandate.jobId, responseHash: rhResp, acceptanceSignature });
+    const receipt = await adapter.settle({ jobId, responseHash: rhResp, acceptanceSignature });
     say("settled", `Settled ${formatUnits6(amount)} ${req.extra.symbol ?? ""} to ${seller.name}`, {
       txHash: receipt.txHash,
-      data: { jobId: mandate.jobId },
+      data: { jobId },
     });
     return { ...base, status: "settled", settleTx: receipt.txHash, output };
   }

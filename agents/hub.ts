@@ -121,12 +121,14 @@ async function main() {
       jobTimeoutSeconds: sc.jobTimeoutSeconds ?? 120,
       emit: bus.emitFlow,
     });
-    const startIdx = bus.recent().length;
+    // Not bus.recent().slice(startIdx): the history is capped at 500, so that slice goes empty
+    // once the buffer is full and would overwrite a good recording with [].
+    const stopRecording = bus.record();
     try {
       return await buyer.run(sc.task);
     } finally {
       failRomanizer = false;
-      const events = bus.recent().slice(startIdx);
+      const events = stopRecording();
       if (d.chainId !== 31337) saveReplay(sc.id, events);
     }
   };

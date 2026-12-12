@@ -50,4 +50,15 @@ export class FlowBus extends EventEmitter {
   recent(): FlowEvent[] {
     return [...this.history];
   }
+
+  /** Collect every event from now until the returned stop() is called (independent of the history cap). */
+  record(): () => FlowEvent[] {
+    const events: FlowEvent[] = [];
+    const listener = (e: FlowEvent) => events.push(e);
+    this.on("flow", listener);
+    return () => {
+      this.off("flow", listener);
+      return events;
+    };
+  }
 }

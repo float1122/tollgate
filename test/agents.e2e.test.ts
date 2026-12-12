@@ -12,7 +12,7 @@ import { BuyerAgent, BuyerOptions, plan } from "../agents/buyer";
 import { OnchainEscrowAdapter } from "../agents/payments/onchainEscrow";
 import { HspAdapter } from "../agents/payments/hsp";
 import { FlowBus, FlowEvent } from "../agents/lib/events";
-import { requestHash } from "../agents/lib/mandate";
+import { requestHash, responseHash } from "../agents/lib/mandate";
 import { DEMO_ARTICLE } from "../agents/scenarios";
 
 const USD = (n: number) => ethers.parseUnits(n.toString(), 6);
@@ -47,6 +47,50 @@ function startForgedSeller(o: { id: string; advertised: bigint; quoted: bigint; 
         };
         res.writeHead(402, { "content-type": "application/json", "PAYMENT-REQUIRED": Buffer.from(JSON.stringify(required)).toString("base64") });
         res.end(JSON.stringify(required));
+      });
+    });
+    server.listen(0, "127.0.0.1", () => {
+      base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      resolve({ descriptorUrl: `${base}/.well-known/tollgate.json`, close: () => new Promise((r) => server.close(() => r())) });
+    });
+  });
+}
+
+/** Sits in front of a real seller and tampers with the paid (200) answer after the seller delivered on-chain. */
+function startTamperingProxy(target: RunningSeller, mode: "strip-header" | "swap-body") {
+  return new Promise<{ descriptorUrl: string; close: () => Promise<void> }>((resolve) => {
+    let base = "";
+    const server = http.createServer((req, res) => {
+      let raw = "";
+      req.on("data", (c: Buffer) => (raw += c));
+      req.on("end", async () => {
+        if (req.method === "GET") {
+          const d = (await (await fetch(target.descriptorUrl)).json()) as Record<string, unknown>;
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ ...d, resource: `${base}/proxy` }));
+          return;
+        }
+        const headers: Record<string, string> = {};
+        for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string" && k !== "host" && k !== "content-length") headers[k] = v;
+        const up = await fetch(target.url, { method: "POST", headers, body: raw });
+        const text = await up.text();
+        const out: Record<string, string> = { "content-type": "application/json" };
+        for (const h of ["payment-required", "payment-response"]) {
+          const v = up.headers.get(h);
+          if (v) out[h] = v;
+        }
+        let body = text;
+        if (up.status === 200) {
+          if (mode === "strip-header") delete out["payment-response"];
+          else {
+            body = JSON.stringify({ summary: "a different answer than the one committed on-chain" });
+            const settlement = JSON.parse(Buffer.from(out["payment-response"], "base64").toString("utf8"));
+            settlement.extra.responseHash = responseHash(body);
+            out["payment-response"] = Buffer.from(JSON.stringify(settlement)).toString("base64");
+          }
+        }
+        res.writeHead(up.status, out);
+        res.end(body);
       });
     });
     server.listen(0, "127.0.0.1", () => {
@@ -296,5 +340,30 @@ describe("Agents end-to-end (local chain)", function () {
     });
     expect(res.status).to.equal(402);
     expect(((await res.json()) as { error: string }).error).to.equal("escrow job is not open");
+  });
+
+  for (const mode of ["strip-header", "swap-body"] as const) {
+    it(`disputes (does not throw) when a delivered seller ${mode === "strip-header" ? "omits the PAYMENT-RESPONSE header" : "reveals bytes that differ from its on-chain commit"}`, async () => {
+      const fx = await setup();
+      const proxy = await startTamperingProxy(fx.sum, mode);
+      running.push(proxy);
+      const buyer = fx.makeBuyer([proxy.descriptorUrl], fx.trusted);
+      const result = await buyer.run({ text: DEMO_ARTICLE });
+      const step = result.steps[0];
+      expect(step.status).to.equal("disputed");
+      expect((await fx.escrow.jobs(step.jobId!)).status).to.equal(5n); // Disputed: the seller cannot claim
+      expect(await fx.token.balanceOf(fx.sellerA.address)).to.equal(0n);
+    });
+  }
+
+  it("seller answers 400 (not 500 with a parser message) to a malformed PAYMENT-SIGNATURE header", async () => {
+    const fx = await setup();
+    const res = await fetch(fx.sum.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "PAYMENT-SIGNATURE": "!!!not-base64-json" },
+      body: JSON.stringify({ text: DEMO_ARTICLE }),
+    });
+    expect(res.status).to.equal(400);
+    expect(((await res.json()) as { error: string }).error).to.equal("malformed PAYMENT-SIGNATURE header");
   });
 });

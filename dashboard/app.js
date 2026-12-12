@@ -129,8 +129,13 @@
     if (state.busy) return;
     setBusy(true);
     if (state.mode === "live") {
-      const res = await fetch(`/api/run?scenario=${encodeURIComponent(id)}`, { method: "POST" });
-      if (!res.ok) setBusy(false);
+      // A network error (hub stopped) must not leave every scenario button disabled until reload.
+      try {
+        const res = await fetch(`/api/run?scenario=${encodeURIComponent(id)}`, { method: "POST" });
+        if (!res.ok) setBusy(false);
+      } catch {
+        setBusy(false);
+      }
       return;
     }
     const events = state.replay[id] || [];
