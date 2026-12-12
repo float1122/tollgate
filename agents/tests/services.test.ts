@@ -61,3 +61,21 @@ test("summarize is deterministic", () => {
 test("splitSentences handles abbreviations-free plain text", () => {
   assert.deepEqual(splitSentences("One. Two! Three?"), ["One.", "Two!", "Three?"]);
 });
+
+// Audit 1212 regressions
+test("romanizes a ㅅ/ㅆ/ㅊ/ㅌ final before ㅎ as aspirated t (못하다 -> motada)", () => {
+  assert.equal(romanize("못하다").romanized, "motada");
+  assert.equal(romanize("깨끗하다").romanized, "kkaekkeutada");
+});
+
+test("summarize treats a negative maxSentences as zero, not as 'all but the last'", () => {
+  const r = summarize("Alpha beta gamma. Delta epsilon zeta. Eta theta iota.", { maxSentences: -1 });
+  assert.deepEqual(r.sentences, []);
+});
+
+test("summarize does not overflow the call stack on a text with very many distinct words", () => {
+  const words: string[] = [];
+  for (let i = 0; i < 300_000; i++) words.push("w" + i.toString(36));
+  const r = summarize(words.join(" ") + ".");
+  assert.equal(r.inputSentences, 1);
+});

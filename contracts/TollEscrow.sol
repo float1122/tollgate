@@ -76,6 +76,9 @@ contract TollEscrow is EIP712, ReentrancyGuard {
     bytes32 public constant DISPUTE_TYPEHASH = keccak256("Dispute(bytes32 jobId)");
     bytes32 public constant CANCEL_TYPEHASH = keccak256("Cancel(bytes32 jobId)");
     uint64 public constant MAX_JOB_DURATION = 7 days;
+    /// @dev Bounds the dispute window so `deliveredAt + disputeWindow` cannot overflow (which would lock
+    ///      every delivered job) and a zero window cannot silently disable disputes.
+    uint64 public constant MAX_DISPUTE_WINDOW = 30 days;
 
     address public immutable arbiter;
     uint64 public immutable disputeWindow;
@@ -125,8 +128,13 @@ contract TollEscrow is EIP712, ReentrancyGuard {
     error ResponseMismatch();
     error DisputeWindowOpen();
     error DisputeWindowClosed();
+    error ZeroArbiter();
+    error BadDisputeWindow();
 
     constructor(address arbiter_, uint64 disputeWindow_) EIP712("Tollgate", "1") {
+        // Disputed jobs can only be released by the arbiter: a zero arbiter would lock their funds forever.
+        if (arbiter_ == address(0)) revert ZeroArbiter();
+        if (disputeWindow_ == 0 || disputeWindow_ > MAX_DISPUTE_WINDOW) revert BadDisputeWindow();
         arbiter = arbiter_;
         disputeWindow = disputeWindow_;
     }

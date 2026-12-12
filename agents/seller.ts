@@ -131,7 +131,12 @@ export function startSeller(opts: SellerOptions, port = 0, host = "127.0.0.1"): 
       return json(res, 402, required);
     }
 
-    const payment = decodeHeader<PaymentPayload<Record<string, string>>>(String(header));
+    let payment: PaymentPayload<Record<string, string>>;
+    try {
+      payment = decodeHeader<PaymentPayload<Record<string, string>>>(String(header));
+    } catch {
+      return json(res, 400, { error: "malformed PAYMENT-SIGNATURE header" });
+    }
     const verified = await verifyEscrowPayment(payment, rh);
     if (typeof verified === "string") {
       return json(res, 402, { x402Version: X402_VERSION, error: verified, resource, accepts: requirementsFor(rh) });

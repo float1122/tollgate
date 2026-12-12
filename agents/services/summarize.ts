@@ -36,9 +36,12 @@ export function summarize(text: string, opts: { maxSentences?: number } = {}): S
   const sentences = splitSentences(text);
   const freq = new Map<string, number>();
   for (const s of sentences) for (const w of tokens(s)) freq.set(w, (freq.get(w) ?? 0) + 1);
-  const top = Math.max(...freq.values(), 1);
+  // Loop, not Math.max(...values): spreading ~100k+ entries overflows the call stack.
+  let top = 1;
+  for (const n of freq.values()) if (n > top) top = n;
 
-  const want = opts.maxSentences ?? Math.min(3, Math.max(1, Math.ceil(sentences.length * 0.3)));
+  // Clamp: a negative count would make slice(0, want) drop sentences from the end instead.
+  const want = Math.max(0, opts.maxSentences ?? Math.min(3, Math.max(1, Math.ceil(sentences.length * 0.3))));
   const scored = sentences.map((s, index) => {
     const ws = tokens(s);
     const score = ws.length === 0 ? 0 : ws.reduce((acc, w) => acc + (freq.get(w) ?? 0) / top, 0) / Math.sqrt(ws.length);

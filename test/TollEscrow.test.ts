@@ -466,4 +466,27 @@ describe("TollEscrow", () => {
       );
     });
   });
+
+  describe("constructor guards (audit 1212)", () => {
+    it("rejects a zero arbiter, which would lock every disputed job forever", async () => {
+      const F = await ethers.getContractFactory("TollEscrow");
+      await expect(ethers.deployContract("TollEscrow", [ethers.ZeroAddress, DISPUTE_WINDOW])).to.be.revertedWithCustomError(
+        F,
+        "ZeroArbiter",
+      );
+    });
+
+    it("rejects a dispute window that is zero or so large that deliveredAt + window overflows", async () => {
+      const [, , , , , arbiter] = await ethers.getSigners();
+      const F = await ethers.getContractFactory("TollEscrow");
+      await expect(ethers.deployContract("TollEscrow", [arbiter.address, 0])).to.be.revertedWithCustomError(
+        F,
+        "BadDisputeWindow",
+      );
+      await expect(
+        ethers.deployContract("TollEscrow", [arbiter.address, 2n ** 64n - 1n]),
+      ).to.be.revertedWithCustomError(F, "BadDisputeWindow");
+      await expect(ethers.deployContract("TollEscrow", [arbiter.address, 30 * DAY])).to.not.be.reverted;
+    });
+  });
 });

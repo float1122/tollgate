@@ -68,6 +68,7 @@ function joinBoundary(final: string, next: Syllable): [string, string] {
   if (init === "ㅎ") {
     if (final === "ㄷ" && startsWithI(next.medial)) return ["", "ch"];
     if (ASPIRATED[final]) return ["", ASPIRATED[final]];
+    if (sound === "t") return ["", "t"]; // ㅅ/ㅆ/ㅊ/ㅌ + ㅎ -> ㅌ (못하다 motada, 깨끗하다 kkaekkeutada)
     if (final === "ㄺ") return ["l", "k"];
     if (final === "ㄼ") return ["l", "p"];
     if (final === "ㄶ" || final === "ㅀ") return [final === "ㄶ" ? "n" : "l", "h"];
